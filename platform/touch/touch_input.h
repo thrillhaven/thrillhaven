@@ -2,6 +2,7 @@
 
 #include "gesture.h"
 #include <SDL3/SDL.h>
+#include <deque>
 #include <functional>
 
 namespace tpw::touch {
@@ -21,17 +22,22 @@ public:
 
 private:
     void Drain(const Dispatch& dispatch);
-    void Move(float x, float y, const Dispatch& dispatch);
-    void Button(Uint8 button, bool down, const Dispatch& dispatch);
-    void Leave(const Dispatch& dispatch);
+    void Move(float x, float y);
+    void Button(Uint8 button, bool down);
+    void Leave();
+    void Deliver(const SDL_Event& event, const Dispatch& dispatch);
 
     GestureRecognizer gesture_;
+    std::deque<SDL_Event> pending_;
     TimeMs time_ = 0;
     SDL_TouchID device_ = 0;
     SDL_WindowID window_ = 0;
     float x_ = 0, y_ = 0;
+    float deliveredX_ = 0, deliveredY_ = 0;
+    Uint8 queuedButton_ = 0;
     Uint8 held_ = 0;
     bool pointer_ = false;
+    bool deliveredPointer_ = false;
 };
 
 } // namespace tpw::touch

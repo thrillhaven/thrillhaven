@@ -27,12 +27,17 @@ void Check(bool ok, const char* name) {
 
 struct Recorder : SamsUtilities::UGamework {
     std::vector<std::string> log;
+    std::vector<std::string> buttonCells;
+    std::string pointerCell = "previous";
+    std::string processedCell = "previous";
     int pass = 0;
     int releaseAt = 0;
     int capture = 0;
     int blockedLeaves = 0;
     bool pointer = false;
     bool releaseLongPress = false;
+    bool cancelDuringDrag = false;
+    bool loseFocusAfterHover = false;
     Recorder() : UGamework(0) {}
 
     static std::string At(const SamsUtilities::UEvent& event) {
@@ -43,14 +48,18 @@ struct Recorder : SamsUtilities::UGamework {
     }
     void HandleMouseMoved(const SamsUtilities::UEvent& event) override {
         pointer = true;
-        log.push_back("move " + At(event));
+        pointerCell = At(event);
+        log.push_back("move " + pointerCell);
     }
     void HandleMouseDown(const SamsUtilities::UEvent& event, SamsUtilities::MouseButton button) override {
         capture = 1;
+        releaseAt = 0;
+        buttonCells.push_back(processedCell);
         log.push_back("down " + std::to_string(button) + " " + At(event));
     }
     void HandleMouseUp(const SamsUtilities::UEvent& event, SamsUtilities::MouseButton button) override {
         releaseAt = pass + 2;
+        buttonCells.push_back(processedCell);
         log.push_back("up " + std::to_string(button) + " " + At(event));
     }
     void HandleMouseWheel(const SamsUtilities::UEvent& event, int32_t delta) override {
@@ -61,13 +70,23 @@ struct Recorder : SamsUtilities::UGamework {
     }
     bool Process() override {
         ++pass;
+        processedCell = pointerCell;
         if (pass == releaseAt) capture = 0;
         if (pass == 1) {
             if (releaseLongPress) {
                 Check(tpw::test::PushFingerSequence(SDL_GetWindowID(window), SDL_GetTicksNS(),
                                                    {{Up, 1, .25f, .25f, 0}}), "inject stationary lift");
             }
+            if (loseFocusAfterHover) {
+                SDL_Event loss{};
+                loss.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+                loss.window.windowID = SDL_GetWindowID(window);
+                Check(SDL_PushEvent(&loss), "inject focus loss before the press");
+            }
         }
+        if (pass == 2 && cancelDuringDrag)
+            Check(tpw::test::PushFingerSequence(SDL_GetWindowID(window), SDL_GetTicksNS(),
+                                               {{Cancel, 1, 0, 0, 0}}), "inject cancel after the press");
         return true;
     }
     void Leave() {
@@ -82,7 +101,7 @@ struct Recorder : SamsUtilities::UGamework {
 };
 
 Recorder* active = nullptr;
-void Run(Recorder& game, int passes = 4) {
+void Run(Recorder& game, int passes = 8) {
     active = &game;
     tpw::config().maxFrames = tpw::CurrentPass() + passes - 1;
     game.Run();
@@ -171,20 +190,29 @@ int main(int argc, char** argv) {
         Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .26f, .25f, 35}}), "enqueue jittered tap");
         Run(tap);
         Expect(tap, "tap at press point with fitted scaling and deferred leave",
-               {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 2"});
+               {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 4"});
+        Check(tap.buttonCells == std::vector<std::string>{"120,120", "120,120"},
+              "tap presses and releases on the cell computed by Process");
         Check(tap.blockedLeaves == 1, "pointer leave retried after game capture clears");
     }
-    Sequence("drag begins at press point and delivers the last motion before release",
-             {{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 30}, {Up, 1, .5f, .25f, 60}},
-             {"move 120,120", "down 0 120,120", "move 220,120", "move 320,120", "up 0 320,120", "leave 2"});
+    {
+        Recorder drag;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 30},
+                     {Up, 1, .5f, .25f, 60}}), "enqueue drag");
+        Run(drag);
+        Expect(drag, "drag begins at press point and delivers the last motion before release",
+               {"move 120,120", "down 0 120,120", "move 220,120", "move 320,120", "up 0 320,120", "leave 4"});
+        Check(drag.buttonCells == std::vector<std::string>{"120,120", "320,120"},
+              "drag presses on the initial cell and releases on the final cell");
+    }
     Sequence("hold drag uses the same LMB phases",
              {{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 370}, {Up, 1, .375f, .25f, 400}},
-             {"move 120,120", "down 0 120,120", "move 220,120", "up 0 220,120", "leave 2"});
+             {"move 120,120", "down 0 120,120", "move 220,120", "up 0 220,120", "leave 4"});
     Sequence("double tap delivers two complete LMB pairs at their press points",
              {{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40},
               {Down, 2, .265625f, .25f, 140}, {Up, 2, .265625f, .25f, 190}},
              {"move 120,120", "down 0 120,120", "up 0 120,120",
-              "move 132,120", "down 0 132,120", "up 0 132,120", "leave 2"});
+              "move 132,120", "down 0 132,120", "up 0 132,120", "leave 6"});
     {
         Recorder hold;
         hold.releaseLongPress = true;
@@ -196,7 +224,7 @@ int main(int argc, char** argv) {
     Sequence("two-finger tap is a stationary RMB pair at the centroid",
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
               {Up, 1, .25f, .25f, 50}, {Up, 2, .75f, .25f, 70}},
-             {"move 320,120", "down 1 320,120", "up 1 320,120", "leave 2"});
+             {"move 320,120", "down 1 320,120", "up 1 320,120", "leave 4"});
     Sequence("pinch expands through two wheel steps, then contracts one",
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Move, 2, .8125f, .25f, 30},
               {Move, 2, .75f, .25f, 50}, {Up, 1, .25f, .25f, 70}, {Up, 2, .75f, .25f, 80}},
@@ -206,10 +234,22 @@ int main(int argc, char** argv) {
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
               {Move, 1, .25f, .375f, 40}, {Move, 2, .75f, .375f, 60}, {Up, 1, .25f, .375f, 70},
               {Move, 2, .75f, .5f, 80}, {Up, 2, .75f, .5f, 90}},
-             {"move 320,120", "down 1 320,120", "move 320,150", "move 320,180", "up 1 320,180", "leave 2"});
-    Sequence("cancel releases a held drag and clears hover",
-             {{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 35}, {Cancel, 1, 0, 0, 40}},
-             {"move 120,120", "down 0 120,120", "move 220,120", "up 0 220,120", "leave 2"});
+             {"move 320,120", "down 1 320,120", "move 320,150", "move 320,180", "up 1 320,180", "leave 4"});
+    {
+        Recorder drag;
+        drag.cancelDuringDrag = true;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 1}}), "enqueue held drag");
+        Run(drag);
+        Expect(drag, "cancel releases a held drag and clears hover",
+               {"move 120,120", "down 0 120,120", "move 220,120", "up 0 220,120", "leave 4"});
+    }
+    {
+        Recorder lost;
+        lost.loseFocusAfterHover = true;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue tap before focus loss");
+        Run(lost);
+        Expect(lost, "focus loss cancels a deferred tap before pressing", {"move 120,120", "leave 2"});
+    }
     tpw::gPortDragStart = nullptr;
     {
         Recorder mouse;
@@ -228,9 +268,8 @@ int main(int argc, char** argv) {
         key.type = SDL_EVENT_KEY_UP;
         Check(SDL_PushEvent(&key), "enqueue keyboard up");
         Run(mixed);
-        Expect(mixed, "real mouse and keyboard reclaim input after touch",
-               {"move 120,120", "down 0 120,120", "up 0 120,120",
-                "move 120,120", "down 0 120,120", "up 0 120,120", "wheel 1 0,0", "key down", "key up"});
+        Expect(mixed, "real mouse reclaims input and cancels the still-deferred tap",
+               {"move 120,120", "down 0 120,120", "up 0 120,120", "wheel 1 0,0", "key down", "key up"});
     }
     {
         Recorder off;

@@ -15,17 +15,17 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
         if (event.motion.which == SDL_TOUCH_MOUSEID) return true;
-        pointer_ = false;
+        Cancel(dispatch);
         return false;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (event.button.which == SDL_TOUCH_MOUSEID) return true;
-        pointer_ = false;
+        Cancel(dispatch);
         return false;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         return event.button.which == SDL_TOUCH_MOUSEID;
     case SDL_EVENT_MOUSE_WHEEL:
         if (event.wheel.which == SDL_TOUCH_MOUSEID) return true;
-        pointer_ = false;
+        Cancel(dispatch);
         return false;
     case SDL_EVENT_FINGER_DOWN:
     case SDL_EVENT_FINGER_MOTION:
@@ -61,9 +61,9 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     }
     Drain(dispatch);
     const int remaining = gesture_.ContactCount();
-    if (held_ == SDL_BUTTON_RIGHT && before == 2 && remaining == 1)
-        Button(SDL_BUTTON_RIGHT, false, dispatch);
-    if (remaining == 0 || (before == 2 && remaining == 1)) Leave(dispatch);
+    if (queuedButton_ == SDL_BUTTON_RIGHT && before == 2 && remaining == 1)
+        Button(SDL_BUTTON_RIGHT, false);
+    if (remaining == 0 || (before == 2 && remaining == 1)) Leave();
     return true;
 }
 
@@ -71,15 +71,49 @@ void TouchInput::Poll(const Dispatch& dispatch) {
     time_ = std::max(time_, SDL_GetTicks());
     gesture_.Poll(time_);
     Drain(dispatch);
+    bool delivered = false;
+    while (!pending_.empty()) {
+        const SDL_Event& event = pending_.front();
+        // The park updates its pointed cell in Process(). Let a pass run after
+        // the hover before pressing, and between a press or final move and release.
+        if (delivered && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                          event.type == SDL_EVENT_MOUSE_BUTTON_UP)) break;
+        Deliver(event, dispatch);
+        pending_.pop_front();
+        delivered = true;
+    }
 }
 
 void TouchInput::Cancel(const Dispatch& dispatch) {
-    if (held_ != 0) Button(held_, false, dispatch);
-    Leave(dispatch);
+    pending_.clear();
+    if (held_ != 0) {
+        x_ = deliveredX_;
+        y_ = deliveredY_;
+        Button(held_, false);
+    }
+    pointer_ = deliveredPointer_;
+    Leave();
+    for (const SDL_Event& event : pending_) Deliver(event, dispatch);
+    pending_.clear();
     gesture_ = GestureRecognizer{};
+    queuedButton_ = 0;
 }
 
-void TouchInput::Move(float x, float y, const Dispatch& dispatch) {
+void TouchInput::Deliver(const SDL_Event& event, const Dispatch& dispatch) {
+    switch (event.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        deliveredX_ = event.motion.x;
+        deliveredY_ = event.motion.y;
+        deliveredPointer_ = true;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: held_ = event.button.button; break;
+    case SDL_EVENT_MOUSE_BUTTON_UP: held_ = 0; break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE: deliveredPointer_ = false; break;
+    }
+    dispatch(event);
+}
+
+void TouchInput::Move(float x, float y) {
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.windowID = window_;
@@ -88,10 +122,10 @@ void TouchInput::Move(float x, float y, const Dispatch& dispatch) {
     x_ = x;
     y_ = y;
     pointer_ = true;
-    dispatch(event);
+    pending_.push_back(event);
 }
 
-void TouchInput::Button(Uint8 button, bool down, const Dispatch& dispatch) {
+void TouchInput::Button(Uint8 button, bool down) {
     SDL_Event event{};
     event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
     event.button.windowID = window_;
@@ -100,17 +134,17 @@ void TouchInput::Button(Uint8 button, bool down, const Dispatch& dispatch) {
     event.button.clicks = 1;
     event.button.x = x_;
     event.button.y = y_;
-    held_ = down ? button : 0;
-    dispatch(event);
+    queuedButton_ = down ? button : 0;
+    pending_.push_back(event);
 }
 
-void TouchInput::Leave(const Dispatch& dispatch) {
+void TouchInput::Leave() {
     if (!pointer_) return;
     SDL_Event event{};
     event.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
     event.window.windowID = window_;
     pointer_ = false;
-    dispatch(event);
+    pending_.push_back(event);
 }
 
 void TouchInput::Drain(const Dispatch& dispatch) {
@@ -121,36 +155,36 @@ void TouchInput::Drain(const Dispatch& dispatch) {
         case ActionType::DoubleTap:
         case ActionType::TwoFingerTap: {
             const Uint8 button = action.type == ActionType::TwoFingerTap ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-            Move(action.x, action.y, dispatch);
-            Button(button, true, dispatch);
-            Button(button, false, dispatch);
+            Move(action.x, action.y);
+            Button(button, true);
+            Button(button, false);
             break;
         }
         case ActionType::DragBegin:
         case ActionType::HoldDragBegin:
-            Move(action.x, action.y, dispatch);
-            Button(SDL_BUTTON_LEFT, true, dispatch);
+            Move(action.x, action.y);
+            Button(SDL_BUTTON_LEFT, true);
             break;
         case ActionType::DragMove:
         case ActionType::HoldDragMove:
         case ActionType::LongPress:
-            Move(action.x, action.y, dispatch);
+            Move(action.x, action.y);
             break;
         case ActionType::DragEnd:
         case ActionType::HoldDragEnd:
-            Button(SDL_BUTTON_LEFT, false, dispatch);
+            Button(SDL_BUTTON_LEFT, false);
             break;
         case ActionType::TwoFingerPan:
         case ActionType::TwoFingerHoldDrag:
-            if (held_ == 0) {
-                Move(action.x - action.dx, action.y - action.dy, dispatch);
-                Button(SDL_BUTTON_RIGHT, true, dispatch);
+            if (queuedButton_ == 0) {
+                Move(action.x - action.dx, action.y - action.dy);
+                Button(SDL_BUTTON_RIGHT, true);
             }
-            Move(action.x, action.y, dispatch);
+            Move(action.x, action.y);
             break;
         case ActionType::PinchStep: {
             // The game's wheel path targets the window under the pointer.
-            if (!pointer_ || x_ != action.x || y_ != action.y) Move(action.x, action.y, dispatch);
+            if (!pointer_ || x_ != action.x || y_ != action.y) Move(action.x, action.y);
             SDL_Event event{};
             event.type = SDL_EVENT_MOUSE_WHEEL;
             event.wheel.windowID = window_;
@@ -158,15 +192,18 @@ void TouchInput::Drain(const Dispatch& dispatch) {
             event.wheel.mouse_y = action.y;
             event.wheel.y = static_cast<float>(action.direction);
             event.wheel.integer_y = action.direction;
-            dispatch(event);
+            pending_.push_back(event);
             break;
         }
         case ActionType::Twist:
             break;
         case ActionType::GestureCancelled:
-            if (held_ != 0) Button(held_, false, dispatch);
-            Leave(dispatch);
+            Cancel(dispatch);
             break;
+        }
+        if (pending_.size() > 256) {
+            Cancel(dispatch);
+            return;
         }
     }
 }
