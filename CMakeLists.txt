@@ -194,8 +194,11 @@ endif()
 if(NOT TPW_INCLUDE_DIR)
   set(TPW_INCLUDE_DIR ${TPW_DECOMP_DIR}/include)
 endif()
-# Standalone touch recogniser and its synthetic host input test.
-option(TPW_BUILD_TOUCH "Build the platform-neutral touch recogniser and host test" OFF)
+# Touch recogniser and opt-in Mac/Linux game input.
+option(TPW_BUILD_TOUCH "Build the touch recogniser and Mac/Linux game input" OFF)
+if(TPW_BUILD_TOUCH AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR TPW_LINUX))
+  set(TPW_DESKTOP_TOUCH ON)
+endif()
 if(TPW_BUILD_TOUCH)
   enable_testing()
   add_library(tpw_touch STATIC platform/touch/gesture.cpp)
@@ -263,6 +266,10 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
   file(GLOB TPW_PLATFORM_SOURCES CONFIGURE_DEPENDS platform/*.cpp ${TPW_DECOMP_DIR}/platform/*.cpp)
   list(REMOVE_DUPLICATES TPW_PLATFORM_SOURCES)
   add_library(tpw_platform STATIC ${TPW_PLATFORM_SOURCES})
+  if(TPW_DESKTOP_TOUCH)
+    target_compile_definitions(tpw_platform PRIVATE TPW_TOUCH_INPUT)
+    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp)
+  endif()
   target_include_directories(tpw_platform PUBLIC ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform)
   target_include_directories(tpw_platform PRIVATE ${TPW_DECOMP_DIR}/assets)   # gold_rides.cpp's gold_ride_table.h
   target_link_libraries(tpw_platform PUBLIC SDL3::SDL3)
@@ -501,6 +508,11 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_test(NAME platform COMMAND tpw_platform_tests)
   # The test runs' fixed clock (TPW_FIXED_CLOCK, platform/sams_core.cpp), which is read once a run: a run of its own.
   add_test(NAME fixed_clock COMMAND tpw_platform_tests --fixed-clock)
+  if(TPW_DESKTOP_TOUCH)
+    add_executable(tpw_touch_input_tests platform/tests/touch_input_tests.cpp)
+    target_link_libraries(tpw_touch_input_tests PRIVATE tpw_platform)
+    add_test(NAME touch_input COMMAND tpw_touch_input_tests)
+  endif()
   set_tests_properties(fixed_clock PROPERTIES ENVIRONMENT "TPW_FIXED_CLOCK=1000")
   if(WIN32)
     # Its src files are cut by tpw-decomp's slicer, which runs on libclang, and llvm-mingw ships none: on Windows the
@@ -1578,6 +1590,9 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   target_include_directories(tpw_launcher_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/launcher/ui ${CMAKE_CURRENT_SOURCE_DIR}/launcher/net)
   target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb ${TPW_DECOMP_DIR}/platform)   # path_text.h
   target_link_libraries(tpw_launcher_ui PUBLIC SDL3::SDL3 tpw_assets ZLIB::ZLIB)
+  if(TPW_DESKTOP_TOUCH)
+    target_compile_definitions(tpw_launcher_ui PUBLIC TPW_TOUCH_INPUT)
+  endif()
   # The launcher's version: launcher/VERSION.txt is the one place it is written (not launcher/VERSION: launcher/ is an
   # include folder, and on a case-blind disk that name would stand in for the C++ header <version>). The window's corner,
   # the About box, --version and the log file's first line all take it from here. A release is X.Y.Z, and only its tag

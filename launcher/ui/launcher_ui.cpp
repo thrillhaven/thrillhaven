@@ -221,6 +221,9 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     rideBadges_ = backend_.Setting(kRideBadgesKey) != "0";
     hideLightningFlash_ = backend_.Setting(kHideLightningFlashKey) == "1";
     fullScreen_ = backend_.Setting(kFullScreenKey) != "0";
+#ifdef TPW_TOUCH_INPUT
+    touchControls_ = TouchControlsChoice(backend_.Setting(kTouchControlsKey));
+#endif
     renderer_ = backend_.Setting(kRendererKey) == "vulkan" ? 1 : 0;   // OpenGL unless Vulkan was chosen
     fillNotch_ = backend_.Setting(kFillNotchKey) == "1";   // off by default: full screen stays below the notch
     checkUpdates_ = backend_.Setting(kCheckUpdatesKey) != "0";   // on by default (updater.h says why)
@@ -1602,6 +1605,9 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 1 + (kDrawDistanceRow ? 1 : 0)) * rowH +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH + (rendererRow_ ? rowH : 0.0f) + (fillNotchRow_ ? rowH : 0.0f) +
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
+#ifdef TPW_TOUCH_INPUT
+    bodyH += rowH;
+#endif
     float ph = std::min(w.h - 2 * metric::kMargin, titleH + bodyH + 40);
     Rect panel{w.CentreX() - pw * 0.5f, w.CentreY() - ph * 0.5f, pw, ph};
     // An open Language list (drawn last, over the box) takes the pointer: the box below it draws but does not react,
@@ -1819,6 +1825,25 @@ void LauncherUi::DrawSettings(const Rect& w) {
         }
         y += rowH;
     }
+#ifdef TPW_TOUCH_INPUT
+    {
+        Rect row{in.x, y, in.w, rowH - 6};
+        canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+        const float segW = 210;
+        const float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+        text_.Draw(style::kBodyBold, row.x + 12, ty, "Touch controls", colour::kInk);
+        text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                   text_.Fit(style::kSmall, "Auto is off on desktop", row.w - 12 - segW - 24, false), colour::kInkSoft);
+        static const std::vector<std::string> choices = {"Auto", "On", "Off"};
+        touchControlsRect_ = {row.Right() - 12 - segW, row.CentreY() - 18, segW, 36};
+        if (ui_.Segmented("touch-controls", touchControlsRect_, choices, std::vector<bool>(choices.size(), true), touchControls_)) {
+            std::string err;
+            if (!backend_.SaveSetting(kTouchControlsKey, kTouchControlsValues[touchControls_], err))
+                settingsMessage_ = "Cannot keep the setting: " + err;
+        }
+        y += rowH;
+    }
+#endif
     rendererRect_ = {};
     if (rendererRow_) {   // Linux: the system's OpenGL (the default) or the port's own Vulkan renderer (platform/gfx.h)
         Rect row{in.x, y, in.w, rowH - 6};

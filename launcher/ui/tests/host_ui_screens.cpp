@@ -2907,6 +2907,33 @@ void CheckSettingsScroll(SDL_Renderer* renderer) {
     frames(1);
     Check(ui.InterfaceSizeRect().y == start.y, "settings: opened again, the box starts at its top");
 
+#ifdef TPW_TOUCH_INPUT
+    // The launcher keeps accepting SDL's touch-emulated mouse events.
+    const auto touchButton = [&](SDL_EventType type, float x, float y) {
+        SDL_Event event = ButtonEvent(type, x, y);
+        event.button.which = SDL_TOUCH_MOUSEID;
+        ui.HandleEvent(event);
+        frames(1);
+    };
+    const auto touchMove = [&](float x, float y) {
+        SDL_Event event = MotionEvent(x, y);
+        event.motion.which = SDL_TOUCH_MOUSEID;
+        ui.HandleEvent(event);
+        frames(1);
+    };
+    touchButton(SDL_EVENT_MOUSE_BUTTON_DOWN, width / 2, height / 2);
+    touchMove(width / 2, height / 2 - 80);
+    touchButton(SDL_EVENT_MOUSE_BUTTON_UP, width / 2, height / 2 - 80);
+    Check(ui.InterfaceSizeRect().y == start.y, "settings: touch-emulated content drag leaves scroll position alone");
+    const float right = (width + std::min(width - 2 * metric::kMargin, 640.0f)) / 2;
+    const float barX = right - 20 + std::round((20.0f - metric::kOutline - 6) * 0.5f) + 3;
+    touchButton(SDL_EVENT_MOUSE_BUTTON_DOWN, barX, height / 2);
+    const float beforeDrag = ui.InterfaceSizeRect().y;
+    touchMove(barX, height / 2 + 55);
+    touchButton(SDL_EVENT_MOUSE_BUTTON_UP, barX, height / 2 + 55);
+    Check(ui.InterfaceSizeRect().y < beforeDrag, "settings: touch-emulated scrollbar drag scrolls the panel");
+#endif
+
     // Tall windows, the box only just fitting at some heights: no clip and no bar, whatever the rounding. The first height
     // at which the box stops scrolling, found a point at a time, then a point and 40 points more.
     width = 1100;
@@ -4178,6 +4205,37 @@ void CheckFrameRateSlider(SDL_Renderer* renderer) {
     checkRate(FrameRateSetting("60fps"), 0, "frame rate: words are not a limit");
     checkRate(FrameRateSetting("99999"), 0, "frame rate: five digits are not a limit");
 }
+
+#ifdef TPW_TOUCH_INPUT
+void CheckTouchControls(SDL_Renderer* renderer) {
+    FakeBackend backend;
+    LauncherUi ui(renderer, backend);
+    ui.ShowSettings(true);
+    const auto frame = [&] { ui.Frame(kDt, 1100, 2400, 1); };
+    frame();
+    const Rect row = ui.TouchControlsRect();
+    Check(row.w > 0 && ui.TouchControlsSelection() == 0 && backend.Setting(kTouchControlsKey).empty(),
+          "touch controls: Settings row defaults to Auto without writing a setting");
+    const auto tap = [&](int segment) {
+        const float x = row.x + row.w * (segment + 0.5f) / 3;
+        for (auto type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP}) {
+            SDL_Event event = ButtonEvent(type, x, row.CentreY());
+            event.button.which = SDL_TOUCH_MOUSEID;
+            ui.HandleEvent(event);
+            frame();
+        }
+    };
+    tap(1);
+    CheckEq(backend.Setting(kTouchControlsKey), "on", "touch controls: SDL touch-emulated tap saves On");
+    tap(2);
+    CheckEq(backend.Setting(kTouchControlsKey), "off", "touch controls: SDL touch-emulated tap saves Off");
+    tap(0);
+    CheckEq(backend.Setting(kTouchControlsKey), "auto", "touch controls: SDL touch-emulated tap saves Auto");
+    backend.settings[kTouchControlsKey] = "on";
+    LauncherUi reopened(renderer, backend);
+    Check(reopened.TouchControlsSelection() == 1, "touch controls: saved On populates a new Settings instance");
+}
+#endif
 
 // The Settings box's Renderer row, for the Vulkan renderer of tpw-port PR #83 by adds39939: on Linux only (kRendererRow;
 // the test shows it on every system), OpenGL when launcher.ini has no key (the default, the original's API), nothing
@@ -5578,6 +5636,9 @@ void CheckKeepSettings(const std::string& screens) {
         Check(backend.Open(err), "keep settings: the data folder opens: " + err);
         Check(backend.SaveSetting("mod.test-on", "1", err), "keep settings: a mod switched on is saved: " + err);
         Check(backend.SaveSetting("mod.test-off", "0", err), "keep settings: a mod switched off is saved: " + err);
+#ifdef TPW_TOUCH_INPUT
+        Check(backend.SaveSetting(kTouchControlsKey, "on", err), "keep settings: Touch controls is saved");
+#endif
         Check(backend.SaveSetting(kSkipIntroKey, "1", err), "keep settings: Skip the intro films is saved: " + err);
         Check(backend.SaveSetting(kFarZoomKey, "1", err), "keep settings: Zoom out further is saved: " + err);
         Check(backend.SaveSetting(kFreeCameraKey, "1", err), "keep settings: Free camera is saved: " + err);
@@ -5599,6 +5660,14 @@ void CheckKeepSettings(const std::string& screens) {
         CheckEq(saved("mod.test-unlisted"), "(absent)", "keep settings: only the keys named are written again");
         CheckEq(saved("mod.test-never"), "(absent)", "keep settings: a key never saved is not written");
     }
+#ifdef TPW_TOUCH_INPUT
+    {
+        ImporterBackend reopened(pref.string());
+        std::string err;
+        Check(reopened.Open(err), "touch controls: reopen launcher.ini");
+        CheckEq(reopened.Setting(kTouchControlsKey), "on", "touch controls: saved On survives Play and relaunch");
+    }
+#endif
     fs::remove_all(pref, ec);
 }
 
@@ -5665,6 +5734,9 @@ int main(int argc, char** argv) {
             CheckOnlineServerField(renderer);
             CheckFrameRateSlider(renderer);
             CheckRendererRow(renderer);
+#ifdef TPW_TOUCH_INPUT
+            CheckTouchControls(renderer);
+#endif
             CheckFillNotchRow(renderer);
             CheckMods(renderer);
             CheckGameData(renderer);

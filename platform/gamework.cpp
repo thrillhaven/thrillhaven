@@ -13,6 +13,9 @@
 #include "fit.h"
 #include "platform.h"
 #include "platform/online_boss.h"
+#ifdef TPW_TOUCH_INPUT
+#include "touch/touch_input.h"
+#endif
 #ifdef __ANDROID__
 #include "android/mobile_controls.h"
 #endif
@@ -423,16 +426,16 @@ void UGamework::Run() {
 #ifdef TPW_PORT_FIX
     if (tpw::gPortPadAxis != nullptr) OpenPadSystem();   // gamepad: the launcher's Gamepad on
 #endif
+#ifdef TPW_TOUCH_INPUT
+    tpw::touch::TouchInput touch;
+    bool touchPointer = false;
+#endif
     while (mRunning) {
 #ifdef TPW_PORT_FIX
         if (gPointerOutside && !gScripted.active && tpw::gPortPointerLeft != nullptr) tpw::gPortPointerLeft();   // pointerleave
         if (gFreeDrag.active && (tpw::gPortDragGoing == nullptr || !tpw::gPortDragGoing())) EndFreeDrag();   // freecam
 #endif
-        SDL_Event sdl;
-        while (mRunning && SDL_PollEvent(&sdl)) {
-#ifdef __ANDROID__
-            if (tpw::mobile::HandleSliderDrag(sdl)) continue;
-#endif
+        auto dispatch = [&](const SDL_Event& sdl, [[maybe_unused]] bool fromTouch) {
             switch (sdl.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -441,13 +444,16 @@ void UGamework::Run() {
                 break;
             case SDL_EVENT_MOUSE_MOTION: {
 #ifdef TPW_PORT_FIX
-                if (gFreeDrag.active) {   // freecam: the drag's moves are the camera's, and the game's pointer stays put
+                if (!fromTouch && gFreeDrag.active) {   // freecam: the drag's moves are the camera's, and the game's pointer stays put
                     gFreeDrag.moved += std::fabs(sdl.motion.xrel) + std::fabs(sdl.motion.yrel);
                     if (tpw::gPortDragMove != nullptr) tpw::gPortDragMove(sdl.motion.xrel, sdl.motion.yrel);
                     break;
                 }
 #endif
-                gScripted.active = false;   // the real mouse takes over from a scripted click
+#ifdef TPW_TOUCH_INPUT
+                touchPointer = fromTouch;
+#endif
+                gScripted.active = false;   // pointer input takes over from a scripted click
                 const tpw::Event event = MakeEvent(sdl.motion.x, sdl.motion.y);
                 HandleMouseMoved(event);
 #ifdef TPW_PORT_FIX
@@ -468,7 +474,7 @@ void UGamework::Run() {
                 const tpw::Event event = MakeEvent(sdl.button.x, sdl.button.y);
 #ifdef TPW_PORT_FIX
                 // freecam: a button the camera takes, and its key-up
-                if (sdl.type == SDL_EVENT_MOUSE_BUTTON_UP && gFreeDrag.held && sdl.button.button == gFreeDrag.sdlButton) {
+                if (!fromTouch && sdl.type == SDL_EVENT_MOUSE_BUTTON_UP && gFreeDrag.held && sdl.button.button == gFreeDrag.sdlButton) {
                     const bool wasActive = gFreeDrag.active;
                     EndFreeDrag();
                     gFreeDrag.held = false;
@@ -481,7 +487,7 @@ void UGamework::Run() {
                     }
                     break;
                 }
-                if (sdl.type == SDL_EVENT_MOUSE_BUTTON_DOWN && tpw::gPortDragStart != nullptr && !gFreeDrag.active) {
+                if (!fromTouch && sdl.type == SDL_EVENT_MOUSE_BUTTON_DOWN && tpw::gPortDragStart != nullptr && !gFreeDrag.active) {
                     const int taken = tpw::gPortDragStart(static_cast<int>(button), event.modifiers);
                     if (taken != 0) {
                         gFreeDrag = FreeDrag();
@@ -515,7 +521,7 @@ void UGamework::Run() {
                     break;
 #endif
                 if (sdl.wheel.integer_y == 0) break;
-                const tpw::Event event = MakeEventAtMouse();
+                const tpw::Event event = fromTouch ? MakeEvent(sdl.wheel.mouse_x, sdl.wheel.mouse_y) : MakeEventAtMouse();
                 HandleMouseWheel(event, static_cast<int32_t>(sdl.wheel.integer_y));
                 break;
             }
@@ -644,7 +650,8 @@ void UGamework::Run() {
                 // pointerleave). On the Mac the game filled the screen, and the pointer never left it. A scripted click
                 // keeps its place. The game is told again at each pass until the pointer is back (gPointerOutside).
                 gPointerOutside = true;
-                if (!gScripted.active && tpw::gPortPointerLeft != nullptr) tpw::gPortPointerLeft();
+                // Touch release is queued by the game. Retry at the head of the next pass, after Process.
+                if (!fromTouch && !gScripted.active && tpw::gPortPointerLeft != nullptr) tpw::gPortPointerLeft();
                 break;
 #endif
 #ifdef TPW_PORT_FIX
@@ -661,8 +668,37 @@ void UGamework::Run() {
             default:
                 break;
             }
+        };
+#ifdef TPW_TOUCH_INPUT
+        const tpw::touch::TouchInput::Dispatch dispatchTouch = [&](const SDL_Event& event) { dispatch(event, true); };
+#endif
+        SDL_Event sdl;
+        while (mRunning && SDL_PollEvent(&sdl)) {
+#ifdef __ANDROID__
+            if (tpw::mobile::HandleSliderDrag(sdl)) continue;
+#endif
+#ifdef TPW_TOUCH_INPUT
+            if (tpw::touch::gEnabled) {
+                if (touch.Handle(sdl, dispatchTouch)) continue;
+                if (sdl.type == SDL_EVENT_WINDOW_FOCUS_LOST) touch.Cancel(dispatchTouch);
+                // A stationary hardware mouse can reclaim the pointer with a press or wheel.
+                if (touchPointer && (sdl.type == SDL_EVENT_MOUSE_BUTTON_DOWN || sdl.type == SDL_EVENT_MOUSE_WHEEL)) {
+                    SDL_Event motion{};
+                    motion.type = SDL_EVENT_MOUSE_MOTION;
+                    const bool wheel = sdl.type == SDL_EVENT_MOUSE_WHEEL;
+                    motion.motion.windowID = wheel ? sdl.wheel.windowID : sdl.button.windowID;
+                    motion.motion.x = wheel ? sdl.wheel.mouse_x : sdl.button.x;
+                    motion.motion.y = wheel ? sdl.wheel.mouse_y : sdl.button.y;
+                    dispatch(motion, false);
+                }
+            }
+#endif
+            dispatch(sdl, false);
         }
         if (!mRunning) break;
+#ifdef TPW_TOUCH_INPUT
+        if (tpw::touch::gEnabled) touch.Poll(dispatchTouch);
+#endif
         // The scripted clicks (--click): pass N moves the pointer and presses, pass N + 1 releases.
         for (const tpw::Config::ScriptedClick& click : tpw::config().clicks) {
             const int32_t pass = gFrames + 1;

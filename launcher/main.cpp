@@ -5,6 +5,10 @@
 // (or TPW_GAME_DIR) the launcher's own window (launcher/ui/) opens first: the player drops
 // their discs there, and Play starts the chosen edition from the verified data folder.
 #include <SDL3/SDL.h>
+#ifdef TPW_TOUCH_INPUT
+#include "touch/touch_input.h"
+#include <optional>
+#endif
 
 #include <chrono>
 #include <csignal>
@@ -130,6 +134,15 @@ constexpr int kDefaultAspectHigh = 9;
 bool gAbortOnStub = false;
 bool gBackToLauncher = false;   // the launcher's "Back to the launcher after playing", for a game started from its window
 bool gReopenLauncher = false;   // a game started from the window has quit with gBackToLauncher set (main, after its exit line)
+#ifdef TPW_TOUCH_INPUT
+std::optional<bool> gTouchOverride;
+
+void SetGameTouch(std::string_view saved = {}) {
+    const bool enabled = gTouchOverride.value_or(tpw::ui::TouchControlsChoice(saved) == 1);
+    if (!tpw::touch::ConfigureGameTouch(enabled))
+        tpw::Log("touch: cannot disable SDL mouse synthesis: %s", SDL_GetError());
+}
+#endif
 std::string gFromLauncher;      // --from-launcher DIR: this --play run is the launcher window's Play, in its own process (game_app.h)
 int gArgc = 0;                  // main's arguments, for the game's own process (StartGameApp) and ReopenLauncher
 char** gArgv = nullptr;
@@ -489,6 +502,9 @@ void Usage(const char* program) {
                  "                 full-screen window on its screen, a Space of its own with the menu bar and the dock\n"
                  "                 hidden, as Cmd+Ctrl+F makes it; Cmd+Ctrl+F also leaves it; on Windows and Linux Alt+Enter\n"
                  "                 switches while playing). The Settings box's Full screen, off, does the same\n"
+#ifdef TPW_TOUCH_INPUT
+                 "  --touch on|off   override the game's Touch controls setting for this run\n"
+#endif
                  "  --renderer R   Linux: what draws the game: opengl (the default: the system's OpenGL) or vulkan (the\n"
                  "                 port's own Vulkan renderer, which draws with a software device such as Mesa's lavapipe\n"
                  "                 too); launcher.ini's renderer key and the Settings box's Renderer say the same. Without\n"
@@ -565,6 +581,9 @@ bool TakesValue(const std::string& arg) {
                                              "--window-size", "--user",  "--edition",     "--resolution", "--aspect",     "--frames",
                                              "--click", "--drag",        "--wheel",      "--cam-drag",   "--pad",   "--type",       "--type-env",   "--dump-frames", "--dump-every",
                                              "--dump-limit", "--display", "--write-icon", "--language", "--language-root",
+#ifdef TPW_TOUCH_INPUT
+                                             "--touch",
+#endif
                                              "--renderer", tpw::launcher::kFromLauncherOption, tpw::launcher::kGameAppTestOption};
     for (const char* option : kWithValue)
         if (arg == option) return true;
@@ -1097,6 +1116,9 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
 #endif
     tpw::ui::LaunchChoice choice;
     if (!play.empty()) {
+#ifdef TPW_TOUCH_INPUT
+        SetGameTouch(backend.Setting(tpw::ui::kTouchControlsKey));
+#endif
         tpw::assets::EditionFromName(play.c_str(), choice.edition);   // one of the four the option takes
         choice.skipIntro = backend.Setting(tpw::ui::kSkipIntroKey) == "1";
         // the tiles' Gold Edition switch, as the window's Play reads it: on while the Gold data is there and not switched off
@@ -1307,6 +1329,11 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         }
         tpw::Log("game app: not opened (%s); the game plays in the launcher's process", why.c_str());
     }
+#endif
+#ifdef TPW_TOUCH_INPUT
+    // Linux and failed app handoffs run here, after the launcher has finished accepting input.
+    // SDL's hint callback applies the change even when the launcher already initialized video.
+    if (play.empty()) SetGameTouch(backend.Setting(tpw::ui::kTouchControlsKey));
 #endif
     gBackToLauncher = choice.backToLauncher;
     gGameIconFolder = backend.DataFolder();   // and on a Mac the icon of the launcher's bundle it opens again (ReopenLauncher)
@@ -2135,6 +2162,16 @@ int LauncherMain(int argc, char** argv) {
         else if (arg == "--display") config.display = value();
         else if (arg == "--background") config.background = true;
         else if (arg == "--no-fit") config.fit = false;
+#ifdef TPW_TOUCH_INPUT
+        else if (arg == "--touch") {
+            const std::string setting = value();
+            if (setting != "on" && setting != "off") {
+                tpw::LogRawF("launcher: --touch wants on or off\n");
+                return 2;
+            }
+            gTouchOverride = setting == "on";
+        }
+#endif
         else if (arg == "--renderer") {
             const std::string name = value();
             if (name != "vulkan" && name != "opengl") {
@@ -2192,6 +2229,9 @@ int LauncherMain(int argc, char** argv) {
         tpw::LogRawF("launcher: --data and --play start from the launcher's data folder; --game names the game itself\n");
         return 2;
     }
+#ifdef TPW_TOUCH_INPUT
+    if (gameGiven) SetGameTouch();
+#endif
     std::error_code ec;
     if (!std::filesystem::is_directory(config.gameDir / "data", ec)) {
         tpw::LogRawF("launcher: no game found in \"%s\" (it must hold the game's \"data\" folder)\n",

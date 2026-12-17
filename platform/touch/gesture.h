@@ -40,6 +40,7 @@ public:
     // A double tap emits Tap on the first lift and DoubleTap on the second.
     // TwoFingerHoldDrag reports centroid movement and stops at the first lift.
     bool PopAction(Action& action) noexcept;
+    int ContactCount() const noexcept { return first_.active + second_.active; }
 
 private:
     struct Point {

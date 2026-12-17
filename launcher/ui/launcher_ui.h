@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "backend.h"
@@ -124,6 +125,16 @@ inline constexpr bool kLightningFlashRow = false;
 inline constexpr const char* kFullScreenKey = "fullscreen";
 // launcher.ini's key for the Settings box's "Renderer" (Linux only): what draws the game, "opengl" (absent: the system's
 // OpenGL, the default, the API the original draws with) or "vulkan" (the port's own Vulkan renderer, platform/vulkan/).
+#ifdef TPW_TOUCH_INPUT
+inline constexpr const char* kTouchControlsKey = "touch_controls";
+inline constexpr const char* kTouchControlsValues[] = {"auto", "on", "off"};
+
+inline int TouchControlsChoice(std::string_view value) {
+    if (value == kTouchControlsValues[1]) return 1;
+    if (value == kTouchControlsValues[2]) return 2;
+    return 0;
+}
+#endif
 // Play asks for it as --renderer does (launcher/main.cpp; --renderer wins when both are given).
 inline constexpr const char* kRendererKey = "renderer";
 // Whether the Settings box has the Renderer row: on Linux, the one system with a second renderer (platform/gfx.h).
@@ -495,6 +506,10 @@ public:
     // such row, kRendererRow), and the choice it shows: 0 OpenGL, 1 Vulkan.
     Rect RendererRect() const { return settingsOpen_ ? rendererRect_ : Rect{}; }
     int RendererChoice() const { return renderer_; }
+#ifdef TPW_TOUCH_INPUT
+    Rect TouchControlsRect() const { return settingsOpen_ ? touchControlsRect_ : Rect{}; }
+    int TouchControlsSelection() const { return touchControls_; }
+#endif
     // For the tests: the Renderer row shown or not, whatever the system (the launcher's own is kRendererRow).
     void ShowRendererRow(bool shown) { rendererRow_ = shown; }
     // The Settings box's Fill Around Camera switch where the last frame drew it, in points (empty when the box is closed or
@@ -676,6 +691,10 @@ private:
     bool rideBadges_ = true;        // the Settings box's "Show Ride Badges", as launcher.ini keeps it (on when absent)
     bool hideLightningFlash_ = false;   // the Settings box's "Hide lightning flash", as launcher.ini keeps it
     bool fullScreen_ = true;        // the Settings box's "Full screen", as launcher.ini keeps it (on when absent)
+#ifdef TPW_TOUCH_INPUT
+    int touchControls_ = 0;
+    Rect touchControlsRect_;
+#endif
     bool rendererRow_ = kRendererRow;   // whether the Settings box has the Renderer row
     int renderer_ = 0;              // the Settings box's "Renderer": 0 OpenGL (also when absent), 1 Vulkan
     bool fillNotchRow_ = kFillNotchRow;   // whether the Settings box has the Fill Around Camera row
