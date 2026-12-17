@@ -68,10 +68,27 @@ STANDARD_KEYS = ("FixedItemInfo.TicketBoothAPosX", "FixedItemInfo.TicketBoothAPo
 # Keys Theme Park Inc's files have and Theme Park World's parser does not know (tpiassets' research). A regular
 # expression each, matched against the whole key.
 TPI_ONLY_GLOBAL = (r"ParkInfo\.AvailableFromStart", r"StaffPoolInfo\..*")
-TPI_ONLY_STANDARD = (r"Seasons\[\d+\]\.PercentageChanceFor.*", r"Weather\..*", r"WeatherEffects\..*",
+# Weather and WeatherEffects: Theme Park World's own table (MainBalance) has these fields, so the converter keeps them
+# and they are not Theme Park Inc-only; any other field of the two groups is.
+TPW_WEATHER = ("AvgWeatherQuality", "NormalTolerance", "ChanceForExceptionalWeather", "DaysOfWarning",
+               "DaysBetweenChanges", "SpeedOfChange")
+TPW_WEATHER_EFFECTS = ("QualityForSnowLow", "QualityForSnowHigh", "QualityForRainLow", "QualityForRainHigh",
+                       "QualityForLightningLow", "QualityForLightningHigh", "LightningCountdownSpeed",
+                       "LightningCountdownFrom", "LightningTime", "ThunderStartsThisFarAway", "ThunderRandomiser",
+                       "MaxRaindrops")
+TPI_ONLY_STANDARD = (r"Seasons\[\d+\]\.PercentageChanceFor.*",
+                     r"Weather\.(?!(?:%s)$).*" % "|".join(TPW_WEATHER),
+                     r"WeatherEffects\.(?!(?:%s)$).*" % "|".join(TPW_WEATHER_EFFECTS),
                      r"FixedItemInfo\.NumTicketBooths", r"TicketBooth\[\d+\]\..*")
 TPI_ONLY_ITEM = (r"Info\.ExpectedPrice", r"Info\.WorkingLife", r"RideBreakDown\..*", r"Upgrades\[\d+\]\.RunningCost",
-                 r"UsageInfo\.InitPricePerUse", r"WeatherModifier\..*", r"Info\.GotoExitMode", r"UsageInfo\.ToiletEffect")
+                 r"WeatherModifier\..*", r"Info\.GotoExitMode", r"UsageInfo\.ToiletEffect")
+# Theme Park World's rides charge nothing per use (the park charges at the gate), so the converter drops this key from a
+# ride's .sam (an item whose Info.WhichUIType is 0, its own, else its folder .sam's, else 0). A shop or a sideshow keeps
+# it: Theme Park World's table has it and the item sells at that price.
+RIDE_ONLY_DROPPED = (r"UsageInfo\.InitPricePerUse",)
+# Fixed items whose Theme Park World ids the converter keeps (the bus stop and the end hoarding mean the same in both
+# games), in the features folder.
+KEPT_FEATURE_IDS = (1600, 1605)
 TEXTURE_EXT = (".tga", ".wct")
 TEXTURE_WARN_SIZE = 512
 
@@ -340,7 +357,7 @@ def check_tga(where, name, data, report):
         report.warn(where, "%s: %d x %d, over %d on a side" % (name, width, height, TEXTURE_WARN_SIZE))
 
 
-def check_item(where, name, members, report, ids, world_ids):
+def check_item(where, name, members, report, ids, world_ids, folder="", folder_ui_type=0):
     """One item (a wad's or a folder's members). Adds its Info.Id to `ids` (the world's) and returns it (or None)."""
     sam_name = member_ci(members, name + ".sam")
     if sam_name is None:
@@ -357,7 +374,8 @@ def check_item(where, name, members, report, ids, world_ids):
     else:
         if not 1 <= item_id <= 65535:
             report.error(where, "Info.Id %d is out of 1 to 65535" % item_id)
-        elif BASE_ID_RANGE[0] <= item_id <= BASE_ID_RANGE[1]:
+        elif BASE_ID_RANGE[0] <= item_id <= BASE_ID_RANGE[1] and not (
+                folder == "features" and item_id in KEPT_FEATURE_IDS):
             report.error(where, "Info.Id %d is in the base game's range %d to %d (its name table would name this item)"
                          % (item_id, BASE_ID_RANGE[0], BASE_ID_RANGE[1]))
         if item_id in ids:
@@ -376,6 +394,10 @@ def check_item(where, name, members, report, ids, world_ids):
             report.error(where, "Info.Name is %d characters, over %d" % (len(bare), MAX_NAME))
     for key in tpi_only_keys(pairs, TPI_ONLY_ITEM):
         report.error(where, "%s: Theme Park Inc-only key %s" % (sam_name, key))
+    ui_type = sam_int(sam_value(pairs, "Info.WhichUIType"))
+    if (folder_ui_type if ui_type is None else ui_type) == 0:
+        for key in tpi_only_keys(pairs, RIDE_ONLY_DROPPED):
+            report.error(where, "%s: %s left in a ride (the converter drops it from rides)" % (sam_name, key))
     if not any(m.lower().endswith(".md2") for m in members):
         report.error(where, "no .MD2 mesh among its members")
     for qick in [m for m in members if m.lower().rsplit("/", 1)[-1] == "qickload.txt"]:
@@ -518,6 +540,11 @@ def check_world(root, world, report, lobby_root):
             continue
         entries = sorted(os.listdir(path), key=str.lower)
         names = {}
+        folder_ui_type = 0
+        defaults_path = find_ci(path, FOLDER_DEFAULTS[folder]) if folder in FOLDER_DEFAULTS else None
+        if defaults_path is not None:
+            with open(defaults_path, "rb") as fh:
+                folder_ui_type = sam_int(sam_value(parse_sam(fh.read()), "Info.WhichUIType")) or 0
         for entry in entries:
             full = os.path.join(path, entry)
             low = entry.lower()
@@ -539,7 +566,7 @@ def check_world(root, world, report, lobby_root):
                 if members is None:
                     continue
             total += 1
-            check_item(item_where, stem, members, report, ids, world_ids)
+            check_item(item_where, stem, members, report, ids, world_ids, folder, folder_ui_type)
         if not names:
             report.warn("%s/%s" % (where, folder), "no items")
         defaults = FOLDER_DEFAULTS.get(folder)
@@ -549,8 +576,13 @@ def check_world(root, world, report, lobby_root):
                 report.error("%s/%s" % (where, folder), "%s missing (nothing under %s comes from the donor)" % (defaults, folder))
             else:
                 with open(dpath, "rb") as fh:
-                    for key in tpi_only_keys(parse_sam(fh.read()), TPI_ONLY_ITEM):
-                        report.error("%s/%s/%s" % (where, folder, defaults), "Theme Park Inc-only key %s" % key)
+                    folder_pairs = parse_sam(fh.read())
+                for key in tpi_only_keys(folder_pairs, TPI_ONLY_ITEM):
+                    report.error("%s/%s/%s" % (where, folder, defaults), "Theme Park Inc-only key %s" % key)
+                if folder_ui_type == 0:
+                    for key in tpi_only_keys(folder_pairs, RIDE_ONLY_DROPPED):
+                        report.error("%s/%s/%s" % (where, folder, defaults),
+                                     "%s left in a rides folder (the converter drops it from rides)" % key)
     if total > MAX_ITEMS:
         report.error(where, "%d items, over the %d the ride database holds" % (total, MAX_ITEMS))
     gpath = find_ci(level, "global.sam")
@@ -683,7 +715,7 @@ def _world(root, world, gate_id, base):
             "ParkName.GateObjectId %d\n" % gate_id).encode())
     _write(os.path.join(level, "Standard.sam"),
            b"FixedItemInfo.TicketBoothAPosX 1\nFixedItemInfo.TicketBoothAPosY 2\nFixedItemInfo.TicketBoothBPosX 3\n"
-           b"FixedItemInfo.TicketBoothBPosY 4\n")
+           b"FixedItemInfo.TicketBoothBPosY 4\nWeather.SpeedOfChange 5\nWeatherEffects.MaxRaindrops 100\n")
     _write(os.path.join(level, "terrain.wad"), _wad({"Terrain/base.lnd": b"x", "Terrain/%s.tct" % world: b"y"}))
     _write(os.path.join(level, "sharetex.wad"), _wad({"a.tga": _tga(8, 8)}))
     _write(os.path.join(level, "2dmap.tga"), _tga(8, 8))
@@ -692,6 +724,12 @@ def _world(root, world, gate_id, base):
     _write(os.path.join(level, "rides", "Rides.sam"), b"Info.HasQueue 1\n")
     _write(os.path.join(level, "rides", "ride1.wad"), _wad(_item("ride1", base + 1)))
     _write(os.path.join(level, "features", "Features.sam"), b"Info.HasQueue 0\n")
+    # What the converter keeps and the checker must accept: the bus stop's own id, a shop's price per use.
+    for path, data in _item("bus", 1600).items():
+        _write(os.path.join(level, "features", "bus", path), data)
+    _write(os.path.join(level, "shops", "Shops.sam"), b"Info.WhichUIType 1\n")
+    _write(os.path.join(level, "shops", "shop0.wad"),
+           _wad(_item("shop0", base + 2, "UsageInfo.InitPricePerUse 300\n")))
     gate = _item("gate", gate_id)
     for path, data in gate.items():
         _write(os.path.join(level, "features", "gate", path), data)
@@ -745,13 +783,19 @@ def self_test():
         _write(os.path.join(level, "rides", "ride7.wad"), _wad({"ride7.sam": b"Info.Name \"x\"\n"}))   # no id, no mesh
         _write(os.path.join(level, "rides", "dup.wad"), _wad(_item("dup", 5020)))                     # wad and folder
         _write(os.path.join(level, "rides", "dup", "dup.sam"), b"Info.Id 5021\n")
+        os.remove(os.path.join(level, "shops", "Shops.sam"))
+        os.remove(os.path.join(level, "shops", "shop0.wad"))
         _write(os.path.join(level, "shops", "shop1.wad"), _wad(_item("shop1", 5010)))                 # no Shops.sam
         _write(os.path.join(level, "rides", "ride8.wad"), _wad(_item("ride8", 5008), hash_error=1))   # wrong hashes
         _write(os.path.join(level, "rides", "ride9.wad"), _wad(_item("ride9", 5009), version=3))      # bad version
         _write(os.path.join(level, "sharetex.wad"), _wad({"a.tga": _tga(8, 8)}, hash_error=7))
         _write(os.path.join(level, "Easymode.TPWI"), b"park")
         _write(os.path.join(level, "global.sam"), b"Keys.CostToEnter 0\nParkName.GateObjectId 9999\nStaffPoolInfo.AvgGradeOfGuards 3\n")
-        _write(os.path.join(level, "Standard.sam"), b"Weather.YearsBeforeFirstFreakWeather 2\n")
+        _write(os.path.join(level, "Standard.sam"),
+               b"Weather.YearsBeforeFirstFreakWeather 2\nWeather.SpeedOfChange 5\nWeatherEffects.Invented 1\n")
+        _write(os.path.join(level, "rides", "ride10.wad"),
+               _wad(_item("ride10", 5011, "UsageInfo.InitPricePerUse 300\n")))                   # a ride with a price
+        _write(os.path.join(level, "rides", "ride11.wad"), _wad(_item("ride11", 1601)))           # a base id outside features
         _write(os.path.join(level, "terrain.wad"), _wad({"Terrain/jungle.tct": b"y"}))
         os.remove(os.path.join(level, "2dmap.tga"))
         _write(os.path.join(level, "Sound", "cat_locallobbysfxBANK.map"), _bank_map(["Sound\\LobbySfx"]))  # no SFX, no bank
@@ -795,6 +839,11 @@ def self_test():
         has("Theme Park Inc-only key StaffPoolInfo.AvgGradeOfGuards")
         has("FixedItemInfo.TicketBoothAPosX missing")
         has("Theme Park Inc-only key Weather.YearsBeforeFirstFreakWeather")
+        has("Theme Park Inc-only key WeatherEffects.Invented")
+        has("ride10.sam: UsageInfo.InitPricePerUse left in a ride")
+        expect(not any("shop0" in t or "features/bus" in t or "SpeedOfChange" in t for t in texts),
+               "a kept key or id was flagged: %r" % [t for t in texts if "shop0" in t or "bus" in t or "SpeedOfChange" in t])
+        has("rides/ride11.wad: Info.Id 1601 is in the base game's range")
         has("terrain.wad holds no arabian.tct")
         has("2dmap.tga missing")
         has("no data/lobby/arabian.txt", warns)
