@@ -1,5 +1,6 @@
 // Mesh.cpp: guessed name (the binary has no __sinit for this file): a contiguous range of Mesh code, named after it.
 
+#include "RateLog.h"
 #include "Light.h"
 #include "m3d2.h"
 #include "MapWho.h"
@@ -351,7 +352,10 @@ int32_t CMesh::Prepare() {
     }
     mFlags &= ~kMeshLate;
     // The callback runs once per frame, before the stamp is renewed.
-    if (mCallback != nullptr && mF90 != frame) mCallback(mHeader);
+    if (mCallback != nullptr && mF90 != frame) {
+        if (tpw::ratelog::On()) ++tpw::ratelog::S().meshCallbacks;
+        mCallback(mHeader);
+    }
     mF90 = frame;
     mF94 = pass;
     mF14C = 0;

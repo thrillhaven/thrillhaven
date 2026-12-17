@@ -26,6 +26,7 @@
 #include "Main.h"
 #include "MapWho.h"
 #include "Mouse.h"
+#include "RateLog.h"
 #include "online.h"
 #include "OptionsBalance.h"
 #include "platform/macdoze.h"
@@ -285,6 +286,7 @@ void PlayMeARandomFMV() {
 // 0x102345c8: the park's map-who final callback (state 9 installs it): the per-frame work
 // that needs the culled scene.
 void PostCullOperations() {
+    if (tpw::ratelog::On()) ++tpw::ratelog::S().postCull;
     AnimateRides(3);
     if ((gFirstPersonFlags & kFirstPersonAny) == 0) {
         CalculatePointerWorldPosn(&gPointerWorldPosn, 60.0f, &gPickupWorldPosn, nullptr);
@@ -613,6 +615,14 @@ uint32_t GAMESYSTEM_Tick() {
             gClock.mTime.UseFixedTime(0x20);
         else
             gClock.mTime.CancelFixedTime();
+        const bool rateLog = tpw::ratelog::On();   // spike M1: TPW_RATE_LOG, logging only
+        uint32_t rateTicksBefore = 0;
+        uint64_t rateStartNs = 0;
+        if (rateLog) {
+            tpw::ratelog::BeginPass();
+            rateTicksBefore = static_cast<uint32_t>(gTickCount);
+            rateStartNs = tpw::ratelog::NowNs();
+        }
         TickRideAnims();
         // the simulation ticks every 31 ms, catching up at most two seconds
         gTickNow = gClock.Read();
@@ -710,6 +720,21 @@ uint32_t GAMESYSTEM_Tick() {
                 EngineTick2();
             }
             CoasterTickPostRender();
+        }
+        if (rateLog) {
+            const auto& rs = tpw::ratelog::S();
+            tpw::ratelog::Line("F\t%u\t%llu\t%llu\t%u\t%u\t%u\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\t%.4f\t%d\t%d",
+                               rs.pass, static_cast<unsigned long long>(rateStartNs),
+                               static_cast<unsigned long long>(tpw::ratelog::NowNs()),
+                               static_cast<uint32_t>(gTickCount), static_cast<uint32_t>(gTickCount) - rateTicksBefore,
+                               static_cast<uint32_t>(gTurnsThisFrame),
+                               static_cast<double>(gTickNow - gTickTime) / 31.0, static_cast<double>(gTickNow - gLastFlyTime) / 62.0,
+                               static_cast<double>(gTickNow - gLastTurnTime) / 248.0,
+                               static_cast<double>(gCameraMatrix.m[3][0]), static_cast<double>(gCameraMatrix.m[3][1]),
+                               static_cast<double>(gCameraMatrix.m[3][2]), static_cast<int>(gLeftButtonFrames),
+                               static_cast<int>(gRightButtonFrames));
+            tpw::ratelog::Line("C\t%u\t%u\t%u\t%u\t%u", rs.pass, rs.meshCallbacks, rs.rideCallbacks, rs.postCull,
+                               rs.rideSetsAnimated);
         }
         if (gScreenshotMovie != 0) GAMESYSTEM_Screenshot();
         gTurnsThisFrame = 0;

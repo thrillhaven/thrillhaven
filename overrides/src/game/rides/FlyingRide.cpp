@@ -1,5 +1,6 @@
 // FlyingRide.cpp: guessed name (the binary has no __sinit for this file): a contiguous range of free functions, named after what they do.
 
+#include "RateLog.h"
 #include "Advisor.h"
 #include "AdvisorScoring.h"
 #include "analyser.h"
@@ -1005,6 +1006,12 @@ void FLY_Draw(float step) {
                 gFlyDrawAngA = Blend(Fl(p, 0x48), gFlyDrawAngA, 4);
                 gFlyDrawAngB = Blend(Fl(p, 0x40), gFlyDrawAngB, 4);
                 gFlyDrawAngC = Blend(Fl(p, 0x44), gFlyDrawAngC, 8);
+            }
+            if (tpw::ratelog::On() && tpw::ratelog::S().flyBudget > 0) {   // spike M1: logging only
+                --tpw::ratelog::S().flyBudget;
+                tpw::ratelog::Line("Y\t%u\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.5f", tpw::ratelog::S().pass, i, n,
+                                   static_cast<double>(gFlyDrawPosX), static_cast<double>(gFlyDrawPosZ),
+                                   static_cast<double>(gFlyDrawAngA), static_cast<double>(step));
             }
             Fl(p, 0x34) = gFlyDrawPosX;
             Fl(p, 0x38) = gFlyDrawPosY;

@@ -111,6 +111,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/mobile_scale_hooks.h
     include/packed_pixel.h
     include/port_wasd.h
+    include/RateLog.h
     include/tpi_island_ring.h)
 foreach(header ${TPW_OVERRIDE_HEADERS})
   if(NOT header IN_LIST TPW_DECOMP_HEADERS AND NOT header IN_LIST TPW_PORT_ONLY_HEADERS)

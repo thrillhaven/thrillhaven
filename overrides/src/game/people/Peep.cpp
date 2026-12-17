@@ -1,5 +1,6 @@
 // Peep.cpp: name proven by __sinit_Peep_cpp in the main application.
 
+#include "RateLog.h"
 #include "analyser.h"
 #include "CellBase.h"
 #include "CMessageCentre.h"
@@ -669,6 +670,11 @@ void CPeep::UpdatePositionInEngine(float step) {
     f27 = (10.0f * static_cast<float>(jx)) / 65536.0f;
     const float f26 = (10.0f * static_cast<float>(jy)) / 65536.0f;
 
+    if (tpw::ratelog::On() && tpw::ratelog::S().peepBudget > 0) {   // spike M1: logging only
+        --tpw::ratelog::S().peepBudget;
+        tpw::ratelog::Line("G\t%u\t%d\t%.5f\t%.5f\t%.5f\t%d\t%d\t%d\t%d", tpw::ratelog::S().pass, At_2<int32_t>(this, 0xc),
+                           static_cast<double>(f27), static_cast<double>(f26), static_cast<double>(step), qx, qy, last190, last194);
+    }
     // TPW_PORT_FIX mods CPeep::UpdatePositionInEngine | Mac: the sprite, its thought bubble and its balloon stand on the ground (the script height 0, which the sprite code adds to DetermineHFieldHeightQuick) | Port: TPW_MOD_HOOK tpi_worlds, a peep walking the Arabian tunnel's route under its cleared top (Pilot mPad61[0] 0, see Vehicle::next_step) is lowered from the top's ground, which DetermineHFieldHeightQuick gives there, to the tunnel floor (tpw::TpiTunnelLift) | Why: guests walk through the tunnel under the paths built on its top (the maintainer, 0.6.2) | Off: 0
     const float lift = tpw::TpiTunnelLift(pilot->mPad61[0], f27, f26, DetermineHFieldHeightQuick, TpiTunnelFloorHeightQuick);
     if (At_2<int32_t>(this, 0x28) == 0) {
