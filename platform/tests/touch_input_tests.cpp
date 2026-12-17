@@ -1,5 +1,6 @@
 #include "finger_sequence.h"
 #include "handoff.h"
+#include "mobile_hooks.h"
 #include "platform.h"
 #include "platform/interfacelib.h"
 #include "platform/samsutils.h"
@@ -7,6 +8,7 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -28,6 +30,7 @@ void Check(bool ok, const char* name) {
 struct Recorder : SamsUtilities::UGamework {
     std::vector<std::string> log;
     std::vector<std::string> buttonCells;
+    std::vector<std::pair<float, float>> cameraAxes;
     std::string pointerCell = "previous";
     std::string processedCell = "previous";
     int pass = 0;
@@ -70,6 +73,9 @@ struct Recorder : SamsUtilities::UGamework {
     }
     bool Process() override {
         ++pass;
+        float panX, panY;
+        tpw::mobile::CameraAxes(panX, panY);
+        cameraAxes.emplace_back(panX, panY);
         processedCell = pointerCell;
         if (pass == releaseAt) capture = 0;
         if (pass == 1) {
@@ -181,7 +187,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--require-hidpi") Check(density > 1, "non-1.0 pixel density");
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
     tpw::gPortPointerLeft = [] { active->Leave(); };
-    // A touch RMB drag must use the legacy handlers even when a free-camera hook is installed.
+    // Touch clicks must keep their own meaning even with a free-camera drag hook installed.
     tpw::gPortDragStart = [](int, uint16_t) { Check(false, "unexpected Free camera drag takeover"); return 0; };
 
     Sequence("silent finger-down", {{Down, 1, .25f, .25f, 0}}, {});
@@ -230,11 +236,29 @@ int main(int argc, char** argv) {
               {Move, 2, .75f, .25f, 50}, {Up, 1, .25f, .25f, 70}, {Up, 2, .75f, .25f, 80}},
              {"move 345,120", "wheel 1 345,120", "wheel 1 345,120",
               "move 320,120", "wheel -1 320,120", "leave 1"});
-    Sequence("pan replays legacy RMB drag at the centroid, ending at first lift",
-             {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
-              {Move, 1, .25f, .375f, 40}, {Move, 2, .75f, .375f, 60}, {Up, 1, .25f, .375f, 70},
-              {Move, 2, .75f, .5f, 80}, {Up, 2, .75f, .5f, 90}},
-             {"move 320,120", "down 1 320,120", "move 320,150", "move 320,180", "up 1 320,180", "leave 4"});
+    {
+        Recorder pan;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
+                     {Move, 1, .25f, .375f, 40}, {Move, 2, .75f, .375f, 60}, {Up, 1, .25f, .375f, 70},
+                     {Move, 2, .75f, .5f, 80}, {Up, 2, .75f, .5f, 90}}), "enqueue pan");
+        Run(pan);
+        Expect(pan, "pan never presses a mouse button or moves the world cursor", {});
+        Check(pan.cameraAxes.size() == 8 && pan.cameraAxes.front().first == 0.0f &&
+              pan.cameraAxes.front().second < 0.0f && pan.cameraAxes.front().second >= -1.0f &&
+              pan.cameraAxes[1] == std::pair{0.0f, 0.0f},
+              "downward two-finger pan pushes the camera up and stops after lift");
+    }
+    {
+        Recorder pan;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
+                     {Move, 1, .275f, .25f, 400}, {Up, 1, .275f, .25f, 410},
+                     {Up, 2, .75f, .25f, 420}}), "enqueue short two-finger hold pan");
+        Run(pan);
+        Expect(pan, "short hold pan cannot send a right-click cancel", {});
+        Check(pan.cameraAxes.size() == 8 && pan.cameraAxes.front().first < 0.0f &&
+              pan.cameraAxes.front().second == 0.0f && pan.cameraAxes[1] == std::pair{0.0f, 0.0f},
+              "short hold pan goes through the camera axes");
+    }
     {
         Recorder drag;
         drag.cancelDuringDrag = true;

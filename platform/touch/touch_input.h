@@ -21,6 +21,11 @@ public:
     void Cancel(const Dispatch& dispatch);
 
 private:
+    struct PendingEvent {
+        SDL_Event pointer{};
+        float panX = 0, panY = 0;
+    };
+
     void Drain(const Dispatch& dispatch);
     void Move(float x, float y);
     void Button(Uint8 button, bool down);
@@ -28,13 +33,14 @@ private:
     void Deliver(const SDL_Event& event, const Dispatch& dispatch);
 
     GestureRecognizer gesture_;
-    std::deque<SDL_Event> pending_;
+    std::deque<PendingEvent> pending_;
     TimeMs time_ = 0;
+    Uint64 previousPollNs_ = 0;
     SDL_TouchID device_ = 0;
     SDL_WindowID window_ = 0;
+    float width_ = 1, height_ = 1;
     float x_ = 0, y_ = 0;
     float deliveredX_ = 0, deliveredY_ = 0;
-    Uint8 queuedButton_ = 0;
     Uint8 held_ = 0;
     bool pointer_ = false;
     bool deliveredPointer_ = false;

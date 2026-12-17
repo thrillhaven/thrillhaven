@@ -14,6 +14,7 @@
 #include "platform.h"
 #include "platform/online_boss.h"
 #ifdef TPW_TOUCH_INPUT
+#include "mobile_hooks.h"
 #include "touch/touch_input.h"
 #endif
 #ifdef __ANDROID__
@@ -932,6 +933,9 @@ void UGamework::Run() {
         tpw::mobile::UpdateControls();
 #endif
         if (!Process()) mRunning = false;
+#ifdef TPW_TOUCH_INPUT
+        tpw::mobile::SetDesktopCameraAxes(0.0f, 0.0f);
+#endif
         if (tpw::config().probe) {
             const uint32_t* c = tpw_probe::gCounters;
             tpw::Log("probe pass %d: hfield %u skipped %u pages %u cells %u noprim %u | queued %u texexec %u pack %u upload %u | unrendered %u listed %u extern %u gldraw %u verts %u",

@@ -1271,7 +1271,7 @@ void HandleCamera() {
     int32_t edge;       // the pointer is at a window edge with edge scrolling on
     int32_t firstOk;    // a first-person view that is not held back
     int32_t keyScroll = 0;
-    // TPW_PORT_FIX androidcamera HandleCamera | Mac: the keys and the pointer push the park's camera | Port: on Android the right stick or the touch screen's camera control pushes it too, in the camera keys' axes (tpw::mobile::CameraAxes, include/mobile_hooks.h), and only while it is pushed; elsewhere the stick reads 0 and nothing changes | Why: a phone or tablet has no camera keys and no pointer at the screen's edge; contributed by mario910 (tpw-port PR #135)
+    // TPW_PORT_FIX androidcamera HandleCamera | Mac: the keys and the pointer push the park's camera | Port: Android's right stick and touch camera control and desktop two-finger pan use the camera keys' axes (tpw::mobile::CameraAxes, include/mobile_hooks.h). Idle input reads zero | Why: a phone or tablet has no camera keys and no pointer at the screen's edge; contributed by mario910 (tpw-port PR #135)
     float stickX, stickY;
     tpw::mobile::CameraAxes(stickX, stickY);
     if ((gFirstPersonFlags & 0x16) != 0) {

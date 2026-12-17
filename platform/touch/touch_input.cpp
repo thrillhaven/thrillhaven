@@ -1,8 +1,13 @@
 #include "touch_input.h"
+#include "mobile_hooks.h"
 
 #include <algorithm>
 
 namespace tpw::touch {
+
+namespace {
+constexpr float kPanGain = 0.5f;
+} // namespace
 
 bool gEnabled = false;
 
@@ -47,9 +52,11 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     const SDL_WindowID id = finger.windowID != 0 ? finger.windowID : window_;
     SDL_Window* window = SDL_GetWindowFromID(id);
     int width = 0, height = 0;
-    if (window == nullptr || !SDL_GetWindowSize(window, &width, &height)) return true;
+    if (window == nullptr || !SDL_GetWindowSize(window, &width, &height) || width <= 0 || height <= 0) return true;
     window_ = id;
     device_ = finger.touchID;
+    width_ = static_cast<float>(width);
+    height_ = static_cast<float>(height);
     const float x = finger.x * width, y = finger.y * height;
     time_ = std::max(time_, SDL_NS_TO_MS(finger.timestamp));
     const int before = gesture_.ContactCount();
@@ -61,8 +68,6 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     }
     Drain(dispatch);
     const int remaining = gesture_.ContactCount();
-    if (queuedButton_ == SDL_BUTTON_RIGHT && before == 2 && remaining == 1)
-        Button(SDL_BUTTON_RIGHT, false);
     if (remaining == 0 || (before == 2 && remaining == 1)) Leave();
     return true;
 }
@@ -71,17 +76,35 @@ void TouchInput::Poll(const Dispatch& dispatch) {
     time_ = std::max(time_, SDL_GetTicks());
     gesture_.Poll(time_);
     Drain(dispatch);
-    bool delivered = false;
+    bool delivered = false, panned = false;
+    float panX = 0, panY = 0;
     while (!pending_.empty()) {
-        const SDL_Event& event = pending_.front();
-        // The park updates its pointed cell in Process(). Let a pass run after
-        // the hover before pressing, and between a press or final move and release.
-        if (delivered && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-                          event.type == SDL_EVENT_MOUSE_BUTTON_UP)) break;
-        Deliver(event, dispatch);
+        const PendingEvent& item = pending_.front();
+        const SDL_Event& event = item.pointer;
+        if (event.type == 0) {
+            if (delivered) break;
+            panX += item.panX;
+            panY += item.panY;
+            panned = true;
+        } else {
+            if (panned) break;
+            // The park updates its pointed cell in Process(). Let a pass run after
+            // the hover before pressing, and between a press or final move and release.
+            if (delivered && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                              event.type == SDL_EVENT_MOUSE_BUTTON_UP)) break;
+            Deliver(event, dispatch);
+            delivered = true;
+        }
         pending_.pop_front();
-        delivered = true;
     }
+    const Uint64 now = SDL_GetTicksNS();
+    const Uint64 elapsed = previousPollNs_ == 0 ? SDL_NS_PER_SECOND / 60 : now - previousPollNs_;
+    previousPollNs_ = now;
+    // Drag the world with the fingers. Convert window fractions to the camera
+    // input's rate so a faster presentation loop does not weaken the gesture.
+    const float seconds = static_cast<float>(std::max<Uint64>(elapsed, 1)) / SDL_NS_PER_SECOND;
+    tpw::mobile::SetDesktopCameraAxes(std::clamp(-panX * kPanGain / seconds, -1.0f, 1.0f),
+                                     std::clamp(-panY * kPanGain / seconds, -1.0f, 1.0f));
 }
 
 void TouchInput::Cancel(const Dispatch& dispatch) {
@@ -93,10 +116,10 @@ void TouchInput::Cancel(const Dispatch& dispatch) {
     }
     pointer_ = deliveredPointer_;
     Leave();
-    for (const SDL_Event& event : pending_) Deliver(event, dispatch);
+    for (const PendingEvent& item : pending_) Deliver(item.pointer, dispatch);
     pending_.clear();
     gesture_ = GestureRecognizer{};
-    queuedButton_ = 0;
+    tpw::mobile::SetDesktopCameraAxes(0.0f, 0.0f);
 }
 
 void TouchInput::Deliver(const SDL_Event& event, const Dispatch& dispatch) {
@@ -122,7 +145,7 @@ void TouchInput::Move(float x, float y) {
     x_ = x;
     y_ = y;
     pointer_ = true;
-    pending_.push_back(event);
+    pending_.push_back({event});
 }
 
 void TouchInput::Button(Uint8 button, bool down) {
@@ -134,8 +157,7 @@ void TouchInput::Button(Uint8 button, bool down) {
     event.button.clicks = 1;
     event.button.x = x_;
     event.button.y = y_;
-    queuedButton_ = down ? button : 0;
-    pending_.push_back(event);
+    pending_.push_back({event});
 }
 
 void TouchInput::Leave() {
@@ -144,7 +166,7 @@ void TouchInput::Leave() {
     event.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
     event.window.windowID = window_;
     pointer_ = false;
-    pending_.push_back(event);
+    pending_.push_back({event});
 }
 
 void TouchInput::Drain(const Dispatch& dispatch) {
@@ -176,11 +198,8 @@ void TouchInput::Drain(const Dispatch& dispatch) {
             break;
         case ActionType::TwoFingerPan:
         case ActionType::TwoFingerHoldDrag:
-            if (queuedButton_ == 0) {
-                Move(action.x - action.dx, action.y - action.dy);
-                Button(SDL_BUTTON_RIGHT, true);
-            }
-            Move(action.x, action.y);
+            Leave();
+            pending_.push_back({{}, action.dx / width_, action.dy / height_});
             break;
         case ActionType::PinchStep: {
             // The game's wheel path targets the window under the pointer.
@@ -192,7 +211,7 @@ void TouchInput::Drain(const Dispatch& dispatch) {
             event.wheel.mouse_y = action.y;
             event.wheel.y = static_cast<float>(action.direction);
             event.wheel.integer_y = action.direction;
-            pending_.push_back(event);
+            pending_.push_back({event});
             break;
         }
         case ActionType::Twist:
