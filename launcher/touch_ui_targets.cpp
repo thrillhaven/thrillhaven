@@ -16,6 +16,7 @@
 #include "keyboard.h"
 #include "UI_Base.h"
 #include "platform.h"
+#include "controller/controller_input.h"
 #include "touch/touch_input.h"
 #include "touch/overlay.h"
 #include "ui_controls.h"
@@ -317,17 +318,26 @@ std::vector<FoundTarget> CollectGameTargets() {
 namespace {
 bool gHintSeen = true;   // no hint card until the launcher says it has not been dismissed
 
-// A strip key goes to the one table that owns it, down then up (the entries act on the down).
-void SendStripKey(const KeyBinding& binding) {
+// A key goes to the one table that owns it. The touch strip's keys and the controller's are the same thing: a tap is down then up
+// (the entries act on the down); the camera table's keys are read while held, so the controller sends their two halves apart.
+void SendKey(const KeyBinding& binding, controller::KeyPhase phase) {
     CKeyTable* table = binding.table == KeyTable::System ? gKeyTable : binding.table == KeyTable::Game ? gKeyTableGame
-                       : binding.table == KeyTable::Shortcuts ? gKeyTableShortcuts : nullptr;
+                       : binding.table == KeyTable::Shortcuts ? gKeyTableShortcuts
+                       : binding.table == KeyTable::Camera ? gKeyTableCamera : nullptr;
     if (table == nullptr) return;
-    TPW_TOUCH_LOG("inject key table=%s code=%d down (table enabled=%d, entry found=%d)", table->mName, binding.key,
-                  table->mEnabled, table->Search(binding.key, binding.modifiers) >= 0 ? 1 : 0);
-    const int32_t down = table->KeyDown(binding.key, binding.modifiers);
-    const int32_t up = table->KeyUp(binding.key, binding.modifiers);
-    TPW_TOUCH_LOG("inject key table=%s code=%d up (action answers: down %d, up %d)", table->mName, binding.key, down, up);
+    if (phase != controller::KeyPhase::Up) {
+        TPW_TOUCH_LOG("inject key table=%s code=%d down (table enabled=%d, entry found=%d)", table->mName, binding.key,
+                      table->mEnabled, table->Search(binding.key, binding.modifiers) >= 0 ? 1 : 0);
+        const int32_t down = table->KeyDown(binding.key, binding.modifiers);
+        TPW_TOUCH_LOG("inject key table=%s code=%d down answered %d", table->mName, binding.key, down);
+    }
+    if (phase != controller::KeyPhase::Down) {
+        const int32_t up = table->KeyUp(binding.key, binding.modifiers);
+        TPW_TOUCH_LOG("inject key table=%s code=%d up answered %d", table->mName, binding.key, up);
+    }
 }
+
+void SendStripKey(const KeyBinding& binding) { SendKey(binding, controller::KeyPhase::Tap); }
 
 // TPW_TOUCH_LOG's picture of the game at a tap: whether its UI takes pointer input, who has the pointer and the keys.
 std::string LogGameState() {
@@ -372,6 +382,14 @@ void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen) {
         Overlay().hintVisible = !gHintSeen && InPark();
         UpdateTextInput();
     };
+}
+
+void UseControllerHooks(bool guideSeen, std::function<void()> saveGuideSeen) {
+    controller::gKey = &SendKey;
+    controller::gInPark = &InPark;
+    controller::gUpdateKeyboard = &UpdateTextInput;
+    controller::gGuideAlreadySeen = guideSeen;
+    controller::gGuideSeen = std::move(saveGuideSeen);
 }
 
 void UseGameWindowTargets() {

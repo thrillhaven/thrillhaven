@@ -14,7 +14,8 @@ inline constexpr int kStripButtonCount = 6;
 
 // The game's key tables a strip key goes to. A key is asked of one table (the one that owns it), never of all of them: Escape is
 // "abort requesters" in the game table and "menu" in the shortcuts table, and the strip's Cancel must be only the first.
-enum class KeyTable { None, System, Game, Shortcuts };
+// Camera is the camera table, whose keys the game reads while they are held (the controller's turn buttons).
+enum class KeyTable { None, System, Game, Shortcuts, Camera };
 
 struct KeyBinding {
     KeyTable table = KeyTable::None;
@@ -49,6 +50,9 @@ struct HintLayout {
 };
 // The hint card centred in the safe area, with its Got it button at the foot (at least the touch minimum tall).
 HintLayout PlaceHint(float windowWidth, float windowHeight, const Insets& safe);
+// The same card at a size of its own (up to cardWidth x cardHeight, less in a small window): the controller's button guide is
+// taller than the touch hint.
+HintLayout PlaceCard(float windowWidth, float windowHeight, const Insets& safe, float cardWidth, float cardHeight);
 
 // One tap, one key: the same binding asked twice within kKeyRepeatGapMs is dropped (a double tap, or a controller or keyboard
 // press of the same key a moment later), a different binding is never held back.

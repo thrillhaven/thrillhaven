@@ -1,4 +1,5 @@
 #include "touch_input.h"
+#include "controller/input_source.h"
 #include "mobile_hooks.h"
 #include "overlay.h"
 #include "platform.h"
@@ -162,6 +163,9 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
         TPW_TOUCH_LOG("%s from SDL's mouse-as-touch device dropped", EventName(event.type));
         return true;
     }
+    // A finger always takes the display back from a controller, before anything below reads what is shown: the first tap after a
+    // controller was in use must find the strip and the chips in place (platform/controller/input_source.h).
+    if (controller::Source().NoteTouch(SDL_GetTicks())) TPW_TOUCH_LOG("a finger: touch controls show again");
     UpdateTool();   // the game's tool as it is now, before this finger is read
     if (gesture_.ContactCount() == 0 && event.type != SDL_EVENT_FINGER_DOWN) {
         TPW_TOUCH_LOG("%s id=%lld ignored: no contact is down", EventName(event.type), static_cast<long long>(finger.fingerID));
@@ -465,7 +469,9 @@ void TouchInput::UpdateTool() {
         toolArmed_ = armed;
         EndPreview();   // a tool coming or going starts the preview over
     }
-    const bool show = armed && previewHeld_ && gConfirmStyle != ConfirmStyle::Gestures && width_ > 1 && height_ > 1;
+    // While a controller is in use the chips, the strip and the hint card stay hidden (a finger brings them back at once).
+    const bool yield = controller::ControllerInUse();
+    const bool show = armed && previewHeld_ && !yield && gConfirmStyle != ConfirmStyle::Gestures && width_ > 1 && height_ > 1;
     OverlayState& overlay = Overlay();
     if (show) overlay.chips = PlaceChips(previewX_, previewY_, width_, height_, SafeInsets(), overlay.rtl);
     chipsShown_ = show;
@@ -476,11 +482,12 @@ void TouchInput::UpdateTool() {
     int wide = 0, high = 0;
     SDL_Window* window = TargetWindow();
     const bool sized = window != nullptr && SDL_GetWindowSize(window, &wide, &high) && wide > 0 && high > 0;
-    overlay.stripVisible = sized && gStripShown && gStripShown();
+    overlay.stripVisible = sized && !yield && gStripShown && gStripShown();
     if (overlay.stripVisible) overlay.strip = PlaceStrip(static_cast<float>(wide), static_cast<float>(high), SafeInsets(), overlay.rtl);
     else overlay.pressedStrip = -1;
-    if (overlay.hintVisible && sized) overlay.hint = PlaceHint(static_cast<float>(wide), static_cast<float>(high), SafeInsets());
+    if (overlay.hintVisible && sized && !yield) overlay.hint = PlaceHint(static_cast<float>(wide), static_cast<float>(high), SafeInsets());
     else overlay.hintVisible = false;
+    if (yield) overlay.pressedStrip = -1;
 }
 
 int TouchInput::OverlayAt(float x, float y) const {

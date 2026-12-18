@@ -166,11 +166,28 @@ void DrawHint(const OverlayState& state, const OverlayPlace& place) {
     Quad(p);
 }
 
+// The controller's button guide: the touch hint card's housing and Got it button, with the guide's lines (the title first).
+void DrawGuide(const OverlayState& state, const OverlayPlace& place) {
+    const Pixels p = ToPixels(state.guide.card, place);
+    const float scale = p.height / 380.0f;
+    std::string joined;
+    for (const std::string& line : state.guideLines) joined += line + "\n";
+    const GLuint texture = Texture(Key("guide", p.width, p.height, 0, false, false, joined), [&] {
+        std::vector<Mask> lines;
+        for (size_t i = 0; i < state.guideLines.size(); ++i)
+            lines.push_back(MakeLabelMask(state.guideLines[i], static_cast<int>(std::lround((i == 0 ? 24.0f : 17.0f) * std::max(scale, 0.6f)))));
+        const Mask ok = MakeLabelMask(Text("cp.ok"), static_cast<int>(std::lround(22.0f * std::max(scale, 0.6f))));
+        return RenderHintCard(p.width, p.height, lines.data(), static_cast<int>(lines.size()), &ok, false);
+    });
+    glBindTexture(GL_TEXTURE_2D, texture);
+    Quad(p);
+}
+
 }  // namespace
 
 void DrawOverlay() {
     const OverlayState& state = Overlay();
-    if (!state.chipsVisible && !state.stripVisible && !state.hintVisible) return;
+    if (!state.chipsVisible && !state.stripVisible && !state.hintVisible && !state.guideVisible) return;
     OverlayPlace place;
     if (!OverlayPlacement(place) || place.surfaceWide <= 0 || place.surfaceHigh <= 0) return;
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -201,6 +218,7 @@ void DrawOverlay() {
         DrawChip(state.chips.confirm, place, ChipKind::Confirm, state.pressed == 1, state.rtl);
     }
     if (state.hintVisible) DrawHint(state, place);
+    if (state.guideVisible) DrawGuide(state, place);
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);

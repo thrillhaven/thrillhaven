@@ -66,11 +66,15 @@ int StripButtonAt(const StripLayout& layout, float x, float y) {
 }
 
 HintLayout PlaceHint(float windowWidth, float windowHeight, const Insets& safe) {
+    return PlaceCard(windowWidth, windowHeight, safe, 420.0f, 260.0f);
+}
+
+HintLayout PlaceCard(float windowWidth, float windowHeight, const Insets& safe, float cardWidth, float cardHeight) {
     HintLayout layout;
     const float availableW = std::max(0.0f, windowWidth - safe.left - safe.right);
     const float availableH = std::max(0.0f, windowHeight - safe.top - safe.bottom);
-    const float width = std::min(420.0f, availableW - 24.0f);
-    const float height = std::min(260.0f, availableH - 24.0f);
+    const float width = std::min(cardWidth, availableW - 24.0f);
+    const float height = std::min(cardHeight, availableH - 24.0f);
     const float left = safe.left + (availableW - width) * 0.5f;
     const float top = safe.top + (availableH - height) * 0.5f;
     layout.card = {left, top, left + width, top + height};

@@ -204,8 +204,9 @@ if(TPW_BUILD_TOUCH AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR TPW_LINUX))
 endif()
 if(TPW_BUILD_TOUCH)
   enable_testing()
-  add_library(tpw_touch STATIC platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp)
-  target_include_directories(tpw_touch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform/touch)
+  add_library(tpw_touch STATIC platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp
+              platform/controller/controller_map.cpp)
+  target_include_directories(tpw_touch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform ${CMAKE_CURRENT_SOURCE_DIR}/platform/touch ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)
   add_executable(tpw_touch_gestures_tests tests/host_touch_gestures.cpp)
   target_link_libraries(tpw_touch_gestures_tests PRIVATE tpw_touch)
   add_test(NAME touch_gestures COMMAND tpw_touch_gestures_tests)
@@ -218,6 +219,10 @@ if(TPW_BUILD_TOUCH)
   add_executable(tpw_touch_hotstrip_tests tests/host_touch_hotstrip.cpp)
   target_link_libraries(tpw_touch_hotstrip_tests PRIVATE tpw_touch)
   add_test(NAME touch_hotstrip COMMAND tpw_touch_hotstrip_tests)
+  # The controller layer's mapping table, stick and trigger arithmetic, input-source rules and echo guard: no SDL window.
+  add_executable(tpw_controller_map_tests tests/host_controller_map.cpp)
+  target_link_libraries(tpw_controller_map_tests PRIVATE tpw_touch)
+  add_test(NAME controller_map COMMAND tpw_controller_map_tests)
 endif()
 # Synthetic overlapping sprites through the same pass state and depth ordering as the world draw.
 if(TPW_BUILD_ASSETS_TESTS)
@@ -280,7 +285,8 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
   add_library(tpw_platform STATIC ${TPW_PLATFORM_SOURCES})
   if(TPW_DESKTOP_TOUCH)
     target_compile_definitions(tpw_platform PRIVATE TPW_TOUCH_INPUT)
-    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp platform/touch/overlay.cpp)
+    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp platform/touch/overlay.cpp
+                 platform/controller/controller_map.cpp platform/controller/controller_input.cpp)
   endif()
   target_include_directories(tpw_platform PUBLIC ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform)
   target_include_directories(tpw_platform PRIVATE ${TPW_DECOMP_DIR}/assets)   # gold_rides.cpp's gold_ride_table.h
@@ -538,6 +544,11 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
     add_executable(tpw_touch_input_tests platform/tests/touch_input_tests.cpp)
     target_link_libraries(tpw_touch_input_tests PRIVATE tpw_platform)
     add_test(NAME touch_input COMMAND tpw_touch_input_tests)
+    # The controller layer end to end through the real run loop: gamepad events pushed as SDL's own, the pointer, clicks, keys,
+    # camera pan, hot plug, zero pads, and the touch/controller display switch.
+    add_executable(tpw_controller_input_tests platform/tests/controller_input_tests.cpp)
+    target_link_libraries(tpw_controller_input_tests PRIVATE tpw_platform)
+    add_test(NAME controller_input COMMAND tpw_controller_input_tests)
   endif()
   set_tests_properties(fixed_clock PROPERTIES ENVIRONMENT "TPW_FIXED_CLOCK=1000")
   if(WIN32)
@@ -1608,16 +1619,26 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   file(WRITE ${TPW_UI_LICENSES_CPP}.new "${licenses_text}")
   configure_file(${TPW_UI_LICENSES_CPP}.new ${TPW_UI_LICENSES_CPP} COPYONLY)
 
+  # The Steam Deck controller layout (launcher/steam/): built into the launcher as text, for the Settings box's install button.
+  set(TPW_STEAM_LAYOUT ${CMAKE_CURRENT_SOURCE_DIR}/launcher/steam/controller_neptune_thrillhaven.vdf)
+  set(TPW_STEAM_LAYOUT_CPP ${CMAKE_CURRENT_BINARY_DIR}/steam_layout_data.cpp)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TPW_STEAM_LAYOUT})
+  file(READ ${TPW_STEAM_LAYOUT} steam_layout_hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," steam_layout_hex "${steam_layout_hex}")
+  file(WRITE ${TPW_STEAM_LAYOUT_CPP}.new "// Written by CMakeLists.txt from launcher/steam/controller_neptune_thrillhaven.vdf.\nnamespace tpw::ui::steamlayout {\nextern const char kLayoutData[];\nconst char kLayoutData[] = {\n${steam_layout_hex}0x00\n};\n}  // namespace tpw::ui::steamlayout\n")
+  configure_file(${TPW_STEAM_LAYOUT_CPP}.new ${TPW_STEAM_LAYOUT_CPP} COPYONLY)
+
   file(GLOB TPW_LAUNCHER_UI_SOURCES CONFIGURE_DEPENDS launcher/ui/*.cpp)
   # launcher/net/: the only network code of the port (the update check's questions, over the system's curl). Nothing else
   # may talk to the internet: devtools/check_offline.py holds the tree to that (port_CONTRIBUTING.md, "Playable offline").
   add_library(tpw_launcher_ui STATIC ${TPW_LAUNCHER_UI_SOURCES} launcher/net/net.cpp ${TPW_UI_FONTS_CPP}
-              ${TPW_UI_LICENSES_CPP})
+              ${TPW_UI_LICENSES_CPP} ${TPW_STEAM_LAYOUT_CPP})
   target_include_directories(tpw_launcher_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/launcher/ui ${CMAKE_CURRENT_SOURCE_DIR}/launcher/net)
   target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb ${TPW_DECOMP_DIR}/platform)   # path_text.h
   target_link_libraries(tpw_launcher_ui PUBLIC SDL3::SDL3 tpw_assets ZLIB::ZLIB)
   if(TPW_DESKTOP_TOUCH)
     target_compile_definitions(tpw_launcher_ui PUBLIC TPW_TOUCH_INPUT)
+    target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)   # controller_keys.h
   endif()
   # The launcher's version: launcher/VERSION.txt is the one place it is written (not launcher/VERSION: launcher/ is an
   # include folder, and on a case-blind disk that name would stand in for the C++ header <version>). The window's corner,
@@ -1737,6 +1758,10 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_game_settings_tests launcher/ui/tests/game_settings_tests.cpp)
   target_link_libraries(tpw_game_settings_tests PRIVATE tpw_launcher_ui)
   add_test(NAME game_settings COMMAND tpw_game_settings_tests)
+  # The Steam Deck controller layout and its install into a temporary home (launcher/ui/steam_layout.h).
+  add_executable(tpw_steam_layout_tests launcher/ui/tests/steam_layout_tests.cpp)
+  target_link_libraries(tpw_steam_layout_tests PRIVATE tpw_launcher_ui)
+  add_test(NAME steam_layout COMMAND tpw_steam_layout_tests)
   # The same files against the game's own code: the real CPlayerSettings load and save, the file calls and the sound table being
   # the test's stand-ins, and the real size lists (launcher/game_size_rules.h). Made only with the port's fixes, as the
   # Settings box's Game options are.

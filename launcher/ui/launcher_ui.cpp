@@ -1,9 +1,14 @@
 // launcher_ui.cpp: the launcher's screens (launcher_ui.h).
 #include "launcher_ui.h"
 #include "net.h"
+#include "steam_layout.h"
 #include "unofficial_language.h"
 #include "updater.h"
 #include "versions.h"
+
+#ifdef TPW_TOUCH_INPUT
+#include "controller_keys.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -227,6 +232,25 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     touchControls_ = TouchControlsChoice(backend_.Setting(kTouchControlsKey));
     touchSize_ = TouchSizeChoice(backend_.Setting(kTouchSizeKey));
     touchConfirm_ = TouchConfirmChoice(backend_.Setting(kTouchConfirmKey));
+    {   // the Controller section
+        namespace c = tpw::controller;
+        controllerOn_ = backend_.Setting(c::kEnabledKey) != "0";
+        auto number = [this](const char* key, int fallback, int low, int high) {
+            const std::string text = backend_.Setting(key);
+            char* end = nullptr;
+            const long value = std::strtol(text.c_str(), &end, 10);
+            return !text.empty() && *end == '\0' && value >= low && value <= high ? static_cast<int>(value) : fallback;
+        };
+        controllerSpeed_ = number(c::kPointerSpeedKey, c::kPointerSpeedDefault, c::kPointerSpeedMin, c::kPointerSpeedMax);
+        controllerDeadZone_ = number(c::kDeadZoneKey, c::kDeadZoneDefault, c::kDeadZoneMin, c::kDeadZoneMax);
+        controllerTriggers_ = backend_.Setting(c::kTriggersKey) != "0";
+        for (int slot = 0; slot < 4; ++slot) {
+            controllerButton_[slot] = slot;   // the first four choices are the defaults for A B X Y
+            const std::string saved = backend_.Setting(c::kButtonKeys[slot]);
+            for (std::size_t i = 0; i < c::kButtonChoiceCount; ++i)
+                if (saved == c::kButtonChoiceValues[i]) controllerButton_[slot] = static_cast<int>(i);
+        }
+    }
 #endif
     renderer_ = backend_.Setting(kRendererKey) == "vulkan" ? 1 : 0;   // OpenGL unless Vulkan was chosen
     fillNotch_ = backend_.Setting(kFillNotchKey) == "1";   // off by default: full screen stays below the notch
@@ -1605,6 +1629,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
 #ifdef TPW_TOUCH_INPUT
     bodyH += 3 * rowH;   // Touch controls, Touch button size, Touch confirm
+    bodyH += text_.LineHeight(style::kBodyBold) + 4 + kControllerRows * rowH;   // the Controller section
 #endif
     float ph = std::min(w.h - 2 * metric::kMargin, titleH + bodyH + 40);
     Rect panel{w.CentreX() - pw * 0.5f, w.CentreY() - ph * 0.5f, pw, ph};
@@ -1876,6 +1901,111 @@ void LauncherUi::DrawSettings(const Rect& w) {
                 settingsMessage_ = "Cannot keep the setting: " + err;
         }
         y += rowH;
+    }
+    {   // The Controller section: the layer built into the game (platform/controller/). Changes apply the next time the game starts.
+        namespace c = tpw::controller;
+        auto keep = [this](const char* key, const std::string& value) {
+            std::string err;
+            if (!backend_.SaveSetting(key, value, err)) settingsMessage_ = "Cannot keep the setting: " + err;
+        };
+        auto rowText = [this](const Rect& row, const char* title, const std::string& line, float controlW) {
+            const float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+            text_.Draw(style::kBodyBold, row.x + 12, ty, title, colour::kInk);
+            text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                       text_.Fit(style::kSmall, line, row.w - 12 - controlW - 24, false), colour::kInkSoft);
+        };
+        text_.Draw(style::kBodyBold, in.x, y, "Controller", colour::kInk);
+        y += text_.LineHeight(style::kBodyBold) + 4;
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            rowText(row, "Controller", "Play with a gamepad or the Steam Deck's own controls", 56);
+            controllerOnRect_ = {row.Right() - 12 - 56, row.CentreY() - 16, 56, 32};
+            if (ui_.Toggle("controller-on", controllerOnRect_, controllerOn_)) keep(c::kEnabledKey, controllerOn_ ? "1" : "0");
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const float sliderW = 200, valueW = 64;
+            rowText(row, "Pointer speed", "How fast the left stick moves the pointer", sliderW + valueW);
+            controllerSpeedRect_ = {row.Right() - 12 - sliderW, row.CentreY() - 18, sliderW, 36};
+            const bool kept = ui_.Slider("controller-speed", controllerSpeedRect_, controllerSpeed_, c::kPointerSpeedMin, c::kPointerSpeedMax, controllerOn_);
+            const std::string shown = std::to_string(controllerSpeed_);
+            text_.Draw(style::kButton, controllerSpeedRect_.x - 12 - text_.Width(style::kButton, shown),
+                       row.CentreY() - text_.LineHeight(style::kButton) * 0.5f, shown, colour::kInk);
+            if (kept) keep(c::kPointerSpeedKey, std::to_string(controllerSpeed_));
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const float sliderW = 200, valueW = 64;
+            rowText(row, "Stick dead zone", "How far a stick must tilt before it counts", sliderW + valueW);
+            controllerDeadZoneRect_ = {row.Right() - 12 - sliderW, row.CentreY() - 18, sliderW, 36};
+            const bool kept = ui_.Slider("controller-dead-zone", controllerDeadZoneRect_, controllerDeadZone_, c::kDeadZoneMin, c::kDeadZoneMax, controllerOn_);
+            const std::string shown = std::to_string(controllerDeadZone_) + "%";
+            text_.Draw(style::kButton, controllerDeadZoneRect_.x - 12 - text_.Width(style::kButton, shown),
+                       row.CentreY() - text_.LineHeight(style::kButton) * 0.5f, shown, colour::kInk);
+            if (kept) keep(c::kDeadZoneKey, std::to_string(controllerDeadZone_));
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            rowText(row, "Triggers click", "The right trigger clicks, the left trigger right clicks", 56);
+            controllerTriggersRect_ = {row.Right() - 12 - 56, row.CentreY() - 16, 56, 32};
+            if (ui_.Toggle("controller-triggers", controllerTriggersRect_, controllerTriggers_, controllerOn_))
+                keep(c::kTriggersKey, controllerTriggers_ ? "1" : "0");
+            y += rowH;
+        }
+        for (int slot = 0; slot < 4; ++slot) {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const std::string title = std::string(c::kButtonNames[slot]) + " button";
+            rowText(row, title.c_str(), "Press to change what it does", 150);
+            const float buttonW = 140;
+            controllerButtonRects_[slot] = {row.Right() - 12 - buttonW, row.CentreY() - 18, buttonW, 36};
+            if (ui_.Button(std::string("controller-button-") + c::kButtonNames[slot], controllerButtonRects_[slot],
+                           c::kButtonChoiceWords[controllerButton_[slot]], ButtonKind::Plain, controllerOn_)) {
+                controllerButton_[slot] = (controllerButton_[slot] + 1) % static_cast<int>(c::kButtonChoiceCount);
+                keep(c::kButtonKeys[slot], c::kButtonChoiceValues[controllerButton_[slot]]);
+            }
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const float buttonW = ui_.ButtonWidth("Show again");
+            rowText(row, "Button guide",
+                    controllerGuideReset_ ? "It shows the next time you play with a controller" : "A card that lists what each button does; hold Back to see it in the game",
+                    buttonW);
+            controllerGuideRect_ = {row.Right() - 12 - buttonW, row.CentreY() - 18, buttonW, 36};
+            if (ui_.Button("controller-guide", controllerGuideRect_, "Show again", ButtonKind::Plain, controllerOn_)) {
+                keep(c::kGuideSeenKey, "0");
+                controllerGuideReset_ = true;
+            }
+            y += rowH;
+        }
+#if defined(__linux__)
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const char* label = layoutRetry_ ? "Try again" : "Install";
+            const float buttonW = std::max(ui_.ButtonWidth(label), 110.0f);
+            rowText(row, "Steam Deck controller layout",
+                    layoutMessage_.empty() ? "The pad plays the game, the right trackpad is the mouse" : layoutMessage_,
+                    buttonW);
+            controllerLayoutRect_ = {row.Right() - 12 - buttonW, row.CentreY() - 18, buttonW, 36};
+            if (ui_.Button("controller-layout", controllerLayoutRect_, label, ButtonKind::Plain)) {
+                const steamlayout::Result result = steamlayout::Install(steamlayout::RealPlaces(), steamlayout::LayoutText());
+                layoutMessage_ = result.message;
+                layoutRetry_ = result.offerRetry;
+                if (gSupportLog) gSupportLog("steam deck layout: " + result.detail);
+            }
+            y += rowH;
+        }
+#endif
     }
 #endif
     rendererRect_ = {};

@@ -3605,7 +3605,7 @@ void CheckLanguageUnlocks(SDL_Renderer* renderer) {
 void CheckSoundPanSwitch(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto frames = [&](int n) {
         for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
     };
@@ -3647,7 +3647,7 @@ void CheckSoundPanSwitch(SDL_Renderer* renderer) {
 void CheckRideBadgesSwitch(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto frames = [&](LauncherUi& u, int n) {
         for (int i = 0; i < n; ++i) u.Frame(kDt, width, height, 1);
     };
@@ -3688,7 +3688,7 @@ void CheckRideBadgesSwitch(SDL_Renderer* renderer) {
 void CheckLightningFlashSwitch(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto frames = [&](LauncherUi& u, int n) {
         for (int i = 0; i < n; ++i) u.Frame(kDt, width, height, 1);
     };
@@ -3948,7 +3948,7 @@ void CheckGameOptions(SDL_Renderer* renderer) {
 // one key at a time), a click keeps "1", a second click "0", and a launcher.ini with "1" shows it on.
 void CheckSeveralKeysSwitch(SDL_Renderer* renderer) {
     FakeBackend b;
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto click = [&](LauncherUi& ui) {
         const Rect r = ui.SeveralKeysRect();
         ui.HandleEvent(MotionEvent(r.CentreX(), r.CentreY()));
@@ -4053,7 +4053,7 @@ void CheckFreeCameraSwitch(SDL_Renderer* renderer) {
 // original's keys), a click keeps "1", a second click "0", and a launcher.ini with "1" shows it on.
 void CheckWasdCameraSwitch(SDL_Renderer* renderer) {
     FakeBackend b;
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto click = [&](LauncherUi& ui) {
         const Rect r = ui.WasdCameraRect();
         ui.HandleEvent(MotionEvent(r.CentreX(), r.CentreY()));
@@ -4092,7 +4092,7 @@ void CheckWasdCameraSwitch(SDL_Renderer* renderer) {
 void CheckOnlineServerField(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto frames = [&](int n) {
         for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
     };
@@ -4171,7 +4171,7 @@ void CheckOnlineServerField(SDL_Renderer* renderer) {
 void CheckFrameRateSettings(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     auto frames = [&](int n) {
         for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
     };
@@ -4234,7 +4234,7 @@ void CheckTouchControls(SDL_Renderer* renderer) {
     FakeBackend backend;
     LauncherUi ui(renderer, backend);
     ui.ShowSettings(true);
-    const auto frame = [&] { ui.Frame(kDt, 1100, 2400, 1); };
+    const auto frame = [&] { ui.Frame(kDt, 1100, 3000, 1); };
     frame();
     const Rect row = ui.TouchControlsRect();
     Check(row.w > 0 && ui.TouchControlsSelection() == 0 && backend.Setting(kTouchControlsKey).empty(),
@@ -4294,7 +4294,7 @@ void CheckTouchControls(SDL_Renderer* renderer) {
 // "vulkan" shows Vulkan.
 void CheckRendererRow(SDL_Renderer* renderer) {
     FakeBackend b;
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     {
         LauncherUi plain(renderer, b);
         plain.ShowSettings(true);
@@ -4342,7 +4342,7 @@ void CheckRendererRow(SDL_Renderer* renderer) {
 // kept until the player chooses, a click keeps "1", a second "0", and a launcher.ini with "1" shows it on.
 void CheckFillNotchRow(SDL_Renderer* renderer) {
     FakeBackend b;
-    const float width = 1100, height = 2400;   // tall enough for the whole box
+    const float width = 1100, height = 3000;   // tall enough for the whole box
     {
         LauncherUi plain(renderer, b);
         plain.ShowSettings(true);

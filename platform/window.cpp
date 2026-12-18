@@ -42,6 +42,7 @@
 #include "platform/macdoze.h"
 #include "path_text.h"
 #ifdef TPW_TOUCH_INPUT
+#include "controller/controller_input.h"
 #include "touch/overlay.h"
 #include "touch/touch_input.h"
 #endif
@@ -398,7 +399,7 @@ void SwapBuffers() {
     gfx::BeginPresent();
     DrawCursorOverlay();
 #ifdef TPW_TOUCH_INPUT
-    if (touch::gEnabled) touch::DrawOverlay();   // touch's chips, over the cursor
+    if (touch::gEnabled || controller::gEnabled) touch::DrawOverlay();   // touch's chips and the controller's button guide, over the cursor
 #endif
     if (!config().dumpFramesDir.empty()) DumpFrame();
     int pixelsWide = 0, pixelsHigh = 0;
