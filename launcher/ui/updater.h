@@ -96,7 +96,14 @@ Current DescribeCurrent(const std::string& version, const std::string& exeDir);
 
 // The questions the check asks (net.h), replaceable for the tests.
 struct Questions {
-    std::function<net::Release(const net::Limits&)> latestRelease = [](const net::Limits& l) { return net::LatestRelease(l); };
+    std::function<net::Release(const net::Limits&)> latestRelease = [](const net::Limits& l) {
+        if (!net::kAskReleasePage) {
+            net::Release none;
+            none.answered = true;   // "no release yet": nothing leaves this machine
+            return none;
+        }
+        return net::LatestRelease(l);
+    };
     std::function<net::OnlinePointer(const net::Limits&)> onlinePointer = [](const net::Limits& l) {
         return net::OnlineServerPointer(l);
     };
