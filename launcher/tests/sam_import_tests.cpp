@@ -1,8 +1,9 @@
-// Importer plumbing with a small table inferred from the generated original.
-// Parser grammar/bounds are tested separately with explicit synthetic tables.
+// Importer plumbing for a player's .sam, on synthetic files only (no game data). The repair source is the player's own
+// verified copy (importer.h KeepOriginal); a synthetic file can never match the manifest's hashes, so no copy is kept
+// here and these tests cover the cases without one: an undamaged edit is kept as it is, a damaged file is left as it
+// is and reported, nothing throws. Repair from a clean copy is covered by sam_repair_tests.cpp.
 #include "importer.h"
 #include "sam_defaults.h"
-#include "sam_originals.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -32,59 +33,42 @@ int main(int argc, char** argv) {
     const std::string root = argv[1] + std::string("/sam-import-") +
                              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     if (fs::exists(root)) { std::cerr << "test directory already exists\n"; return 2; }
-    tpw::launcher::RegisterSamOriginals();
-    const auto* d = FindSamDefault("us-pc", "data/Online.sam");
-    CHECK(d);
-    if (!d) return 1;
-    std::vector<SamRow> rows{Row(0, "")};
-    std::string group, firstKey;
-    int firstType = 0;
-    std::istringstream lines(std::string(d->text, d->size));
-    for (std::string line; std::getline(lines, line);) {
-        size_t start = line.find_first_not_of(" \t\r");
-        if (start == std::string::npos || line[start] == '#') continue;
-        size_t dot = line.find('.', start), space = line.find_first_of(" \t", dot);
-        CHECK(dot != std::string::npos && space != std::string::npos);
-        if (dot == std::string::npos || space == std::string::npos) continue;
-        group = line.substr(start, dot - start);
-        size_t value = line.find_first_not_of(" \t", space);
-        int type = value != std::string::npos && line[value] == '"' ? 10 : 4;
-        rows.push_back(Row(type, line.substr(dot + 1, space - dot - 1)));
-        if (firstKey.empty()) { firstKey = line.substr(start, space - start); firstType = type; }
-    }
-    rows.push_back(Row(1, group)); rows.push_back(Row(12, ""));
-    SetSamTable(d->dest, rows.data(), rows.size());
-    CHECK(SamUnreadableLine(rows, std::string(d->text, d->size)) == 0);
+    const char* dest = "data/online.sam";   // a real manifest name; the content below is invented
+    const std::vector<SamRow> rows = {Row(0, ""), Row(4, "Value"), Row(1, "Test"), Row(12, "")};
+    SetSamTable(dest, rows.data(), rows.size());
     ImporterConfig cfg; cfg.dataRoot = root; cfg.editions = kEditionUsPc;
     Importer layout(cfg);
-    const auto* record = FindByDest(kEditionUsPc, d->dest);
+    const auto* record = FindByDest(kEditionUsPc, dest);
     CHECK(record);
     if (!record) return 1;
     const std::string path = layout.DestinationPath(kEditionUsPc, *record);
-    const std::string edit = firstKey + (firstType == 10 ? " \"my edit\"\n" : " 987\n");
-    Write(path, edit);
+    const std::string edit = "Test.Value 987\n";
     std::string error;
+    // Undamaged edit: kept byte for byte, counted as edited, nothing repaired, nothing reported.
+    Write(path, edit);
     {
         Importer imp(cfg); CHECK(imp.Open(error));
         CHECK(Read(path) == edit && imp.Status(kEditionUsPc).edited == 1);
-        CHECK(imp.LastOpenCheck().edited.size() == 1);
-        Write(path, edit + "damaged line\n" + edit);
-        CHECK(imp.VerifyEdition(kEditionUsPc, error) == 0);
-        CHECK(imp.Status(kEditionUsPc).repaired == 1);
-        CHECK(Read(path).find("damaged line") == std::string::npos);
-        CHECK(Read(path).find(edit) != std::string::npos);
-        CHECK(imp.EditedFiles(kEditionUsPc).size() == 1 && imp.EditedFiles(kEditionUsPc)[0].repaired);
+        CHECK(imp.LastOpenCheck().edited.size() == 1 && imp.LastOpenCheck().unrepaired.empty());
+        CHECK(imp.Status(kEditionUsPc).repaired == 0);
+        // Damaged while open, no clean copy kept: verify succeeds, the file stays as it is.
+        const std::string damaged = edit + "damaged line\n";
+        Write(path, damaged);
+        CHECK(imp.VerifyEdition(kEditionUsPc, error) == 0 && error.empty());
+        CHECK(Read(path) == damaged);
+        CHECK(imp.Status(kEditionUsPc).repaired == 0);
     }
+    // At the next start the log names it: no clean copy, left as it is.
     {
         Importer imp(cfg); CHECK(imp.Open(error));
-        CHECK(imp.Status(kEditionUsPc).repaired == 1 && imp.LastOpenCheck().repaired.size() == 1);
-        Write(path, std::string(d->text, d->size));
-        CHECK(imp.VerifyEdition(kEditionUsPc, error) == 0);
-        CHECK(imp.Status(kEditionUsPc).repaired == 0 && imp.Status(kEditionUsPc).edited == 0);
+        const auto check = imp.LastOpenCheck();
+        CHECK(check.unrepaired.size() == 1 && check.edited.size() == 1);
+        CHECK(check.Kept().find("no clean copy") != std::string::npos);
+        CHECK(Read(path) == edit + "damaged line\n");
     }
     // An edited settings file by itself cannot supply a missing disc.
     const std::string missing = root + "/missing-disc";
-    Write(root + "/drop/" + d->dest, edit);
+    Write(root + "/drop/" + dest, edit);
     cfg.dataRoot = missing;
     {
         Importer imp(cfg); CHECK(imp.Open(error));

@@ -305,8 +305,8 @@ use `build\tpw_launcher.exe 2> log.txt`.
 - Damaged film: drag in a good copy of either Windows CD.
 - Older pressing: a European PC CD from 2000 or later.
 - First release: patch to 2.0 on Windows.
-- Damaged `.sam` file: repaired line by line from the original. Your readable edits stay.
-- The original settings never replace a disc.
+- Damaged `.sam` file: repaired line by line from your own copy of the original, kept from your disc or install. Your readable edits stay. With no kept copy the file is left as it is, and the log says so.
+- No original game file is built into the launcher. Settings never replace a disc.
 
 ## Asset packs
 

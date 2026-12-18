@@ -79,7 +79,6 @@
 #include "app_bundle.h"
 #include "app_icon.h"
 #include "asset_packs.h"
-#include "sam_originals.h"
 #include "game_app.h"
 #include "gold_rides.h"
 #include "language_pack.h"
@@ -1060,7 +1059,6 @@ void RegisterSamTables() {
     add({"rides.sam", "shops.sam", "sideshow.sam", "features.sam", "upgrades.sam", "online_rides.sam"},
         gRideBalanceDescriptions, std::size(gRideBalanceDescriptions));
     add({"advisor.sam"}, gAdvisorBalanceDescriptions, std::size(gAdvisorBalanceDescriptions));
-    tpw::launcher::RegisterSamOriginals();   // the originals a damaged .sam is repaired from (sam_originals.h)
 }
 
 // The .sam files kept as the player's edit (assets/importer.h EditedFiles), one line each.

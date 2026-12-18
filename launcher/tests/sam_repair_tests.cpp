@@ -1,59 +1,14 @@
-// The built-in original .sam files (launcher/sam_originals.h) and the line-by-line repair (assets/sam_defaults.h).
+// The line-by-line repair of a damaged .sam (assets/sam_defaults.h), on synthetic files only: no game data.
 #include "sam_defaults.h"
-#include "sam_originals.h"
-#include "manifest.h"
-#include "sha256.h"
-#include <cstring>
 #include <iostream>
+#include <string>
+#include <vector>
 
 using namespace tpw::assets;
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::cerr << __LINE__ << ": " #x "\n"; ++failures; } } while (0)
 
 int main() {
-    CHECK(SamDefaultCount() == 0 && !FindSamDefault("us-pc", "data/high.sam"));   // none until the launcher registers them
-    tpw::launcher::RegisterSamOriginals();
-    CHECK(SamDefaultCount() == tpw::launcher::SamOriginalCount() && SamDefaultCount() > 0);
-    // Generated data must be accepted original content, including every alias.
-    size_t pcUs = 0, pcEur = 0, gold = 0;
-    for (size_t i = 0; i < SamDefaultCount(); ++i) {
-        const auto& d = SamDefaults()[i];
-        const std::string edition = d.edition;
-        Edition ed = kEditionUsPc;
-        if (edition == "us-pc") ++pcUs;
-        else if (edition == "eur-pc") { ed = kEditionEurPc; ++pcEur; }
-        else if (edition == "gold") ++gold;
-        else if (edition == "us") ed = kEditionUs;
-        else if (edition == "eur") ed = kEditionEur;
-        else CHECK(false);
-        const auto* record = FindByDest(ed, d.dest);
-        CHECK(record != nullptr);
-        bool accepted = false;
-        const auto hash = Sha256::Of(d.text, d.size);
-        if (record) for (unsigned h = 0; h < record->hash_count; ++h) {
-            const auto& expected = RecordHash(*record, h);
-            if (expected.size == d.size && std::memcmp(expected.sha256, hash.bytes, 32) == 0) accepted = true;
-        }
-        CHECK(accepted);
-        CHECK(FindSamDefault(d.edition, d.dest) == &d);
-    }
-    CHECK(pcUs == 56 && pcEur == 56 && gold == 56);
-    CHECK(!FindSamDefault("tpi", "data/high.sam"));
-    CHECK(FindSamDefault("us", "data/med.sam")); // supplied by the original Mac CD
-    CHECK(FindSamDefault("US-PC", "DATA\\HIGH.SAM"));
-    for (size_t i = 0; i < ManifestRecordCount(); ++i) {
-        const auto& r = ManifestRecords()[i];
-        std::string dest = r.dest;
-        for (char& c : dest) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        if (dest.size() < 4 || dest.substr(dest.size() - 4) != ".sam") continue;
-        for (Edition ed : {kEditionUs, kEditionEur, kEditionUsPc, kEditionEurPc}) {
-            if ((r.editions & ed) && !FindSamDefault(EditionName(ed), r.dest)) {
-                std::cerr << "missing original: " << EditionName(ed) << "/" << r.dest << "\n";
-                CHECK(false);
-            }
-        }
-    }
-
     const std::vector<SamRow> table = {
         {0, "", 0, 0, 0, 0, 0, 0},
         {4, "Value", 0, 0, 0, 0, 0, 0},
@@ -94,6 +49,12 @@ int main() {
     out = "untouched";
     CHECK(!RepairSam(std::vector<SamRow>{}, original, edit, out, result, error) && out == "untouched");
     CHECK(!RepairSam(table, "broken", edit, out, result, error) && out == "untouched");
-    std::cout << "sam defaults: " << SamDefaultCount() << " generated records, " << failures << " failures\n";
+    // Undamaged file with no original at all: returned as it is (nothing to repair).
+    CHECK(RepairSam(table, "", edit = "Test.Value 5\n", out, result, error) && out == edit && !result.repaired);
+    // Damaged file with no clean source: fails, says so, leaves out untouched, never throws.
+    out = "untouched";
+    CHECK(!RepairSam(table, "", "Test.Value 5\nbroken line\n", out, result, error) && out == "untouched" && !error.empty());
+    CHECK(!result.repaired);
+    std::cout << "sam repair: " << failures << " failures\n";
     return failures ? 1 : 0;
 }
