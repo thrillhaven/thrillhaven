@@ -49,19 +49,18 @@ static void TestDeckDetection() {
 
 static void TestLimit() {
     const fr::Limit display{};
-    CHECK(fe::DefaultFrameLimit({1280, 800, 90.0f}, true) == (fr::Limit{fr::LimitKind::Fixed, 45}), "90 Hz Deck: 45");
-    CHECK(fe::DefaultFrameLimit({1280, 800, 89.99f}, true) == (fr::Limit{fr::LimitKind::Fixed, 45}), "89.99 Hz: 45");
-    CHECK(fe::DefaultFrameLimit({1280, 800, 120.0f}, false) == (fr::Limit{fr::LimitKind::Fixed, 60}), "120 Hz small screen: 60");
-    CHECK(fe::DefaultFrameLimit({1280, 800, 144.0f}, false) == (fr::Limit{fr::LimitKind::Fixed, 72}), "144 Hz: 72");
+    // Every screen starts at Display rate: no default cap, a 90 Hz Deck included
+    CHECK(fe::DefaultFrameLimit({1280, 800, 90.0f}, true) == display, "90 Hz Deck: Display rate");
+    CHECK(fe::DefaultFrameLimit({1280, 800, 89.99f}, true) == display, "89.99 Hz: Display rate");
+    CHECK(fe::DefaultFrameLimit({1280, 800, 120.0f}, false) == display, "120 Hz small screen: Display rate");
+    CHECK(fe::DefaultFrameLimit({1280, 800, 144.0f}, false) == display, "144 Hz small screen: Display rate");
     CHECK(fe::DefaultFrameLimit({1280, 800, 60.0f}, true) == display, "60 Hz: Display rate");
-    CHECK(fe::DefaultFrameLimit({1280, 800, 60.1f}, true) == display, "60.1 Hz is still a 60 Hz screen");
     CHECK(fe::DefaultFrameLimit({1280, 800, 50.0f}, true) == display, "50 Hz: Display rate");
     CHECK(fe::DefaultFrameLimit({1280, 800, 0.0f}, true) == display, "refresh unknown: Display rate");
-    // OFF: a fast large screen keeps Display rate
     CHECK(fe::DefaultFrameLimit({2560, 1600, 120.0f}, false) == display, "120 Hz laptop: unchanged");
     CHECK(fe::DefaultFrameLimit({1920, 1080, 144.0f}, false) == display, "144 Hz 1080p desktop: unchanged");
     CHECK(fe::DefaultFrameLimit({3840, 2160, 144.0f}, false) == display, "144 Hz 4K: unchanged");
-    CHECK(fe::DefaultFrameLimit({3840, 2160, 120.0f}, true) == (fr::Limit{fr::LimitKind::Fixed, 60}), "docked Deck at 120 Hz: 60");
+    CHECK(fe::DefaultFrameLimit({3840, 2160, 120.0f}, true) == display, "docked Deck at 120 Hz: Display rate");
 }
 
 static void TestSavedWins() {
