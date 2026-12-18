@@ -65,6 +65,13 @@ inline int ChoiceIndex(const Limit& limit) {
     return best;
 }
 
+// What the limit is when launcher.ini has no frame_rate_limit at all: Display rate, unless the launcher found a better start
+// for this screen (platform/feel_defaults.h; launcher/main.cpp sets it once, before the Settings box or the game reads the
+// key). A saved value, "display" and "maximum" included, always wins over it.
+inline Limit gDefaultLimit;
+inline Limit ResolveLimit(const std::string& saved, const Limit& unsaved) { return saved.empty() ? unsaved : ParseLimit(saved); }
+inline Limit EffectiveLimit(const std::string& saved) { return ResolveLimit(saved, gDefaultLimit); }
+
 inline bool ParseSwitch(const std::string& value) { return value == "1"; }
 
 // One frame's pacing for a limit of `frameNs` a frame (a limit'th of a second). `next` is the turn the last call set (0:

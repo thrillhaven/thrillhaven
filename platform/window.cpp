@@ -17,6 +17,7 @@
 // resizable, the game letterboxed inside it at its own aspect ratio. The full-screen box is made with that frame from the
 // start when a real full-screen window follows, so the system's own full screen hides it and gives it back.
 #include "RateLog.h"
+#include "frame_log.h"
 #include <SDL3/SDL.h>
 #if defined(__APPLE__)
 #include <objc/message.h>
@@ -333,6 +334,25 @@ bool CursorPlacement(CursorPlace& place) {
     return true;
 }
 
+// TPW_FRAME_LOG=path (platform/frame_log.h): how evenly the pictures are shown. Unset, this is one test of a cached pointer.
+static tpw::framelog::Recorder* gFrameLog = nullptr;
+static tpw::framelog::Recorder* FrameLog() {
+    static bool looked = false;
+    if (looked) return gFrameLog;
+    looked = true;
+    const char* path = std::getenv("TPW_FRAME_LOG");
+    if (path == nullptr || path[0] == '\0') return nullptr;
+    std::FILE* file = std::fopen(path, "w");
+    if (file == nullptr) {
+        tpw::Log("frame log: cannot write %s", path);
+        return nullptr;
+    }
+    gFrameLog = new tpw::framelog::Recorder(file);
+    std::atexit([] { gFrameLog->Close(); });   // the file is kept per second too, so a run that is killed leaves its seconds
+    tpw::Log("frame log: TPW_FRAME_LOG writes the present intervals to %s", path);
+    return gFrameLog;
+}
+
 static bool gHoldFrameLimit = false;   // HoldToFrameLimit holds the frames to gfx::gFrameLimit (WaitForEveryRefresh)
 
 // The swap waits for every refresh of the monitor (vsync), so the game draws at the monitor's
@@ -354,6 +374,7 @@ static void WaitForEveryRefresh() {
     if (refresh == applied && uncapped == appliedUncapped) return;
     applied = refresh;
     appliedUncapped = uncapped;
+    if (tpw::framelog::Recorder* log = FrameLog()) log->SetRefresh(static_cast<double>(refresh));
     gHoldFrameLimit = false;
     if (uncapped) {
         if (!gfx::SetSwapInterval(0)) tpw::Log("vsync: could not be turned off (%s)", SDL_GetError());
@@ -412,6 +433,7 @@ void SwapBuffers() {
     WaitForEveryRefresh();
     HoldToFrameLimit();
     gfx::EndPresent(box, pixelsWide, pixelsHigh);
+    if (tpw::framelog::Recorder* log = FrameLog()) log->Present(SDL_GetTicksNS());   // after the swap: the wait for the refresh is in it
 }
 
 }  // namespace tpw

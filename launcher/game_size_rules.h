@@ -14,14 +14,22 @@
 // `defaultPreset`: the size of a saved number that names none (the game's first start). `screenShape`: the shape of a number
 // that names no shape (one saved by an earlier version, 0x100 + preset, or the first start's), the screen's. `screenSize`:
 // the screen's size in pixels, which the slider has as a stop as the panel's does (UI_SizeStops).
+// `defaultSize`: the exact size a start with nothing saved opens at (the launcher's small-screen start, platform/feel_defaults.h),
+// 0 x 0 or none for the preset's.
 inline tpw::ui::GameSizeRules PortGameSizeRules(int32_t defaultPreset, std::function<int()> screenShape,
-                                                std::function<tpw::ui::GameSize()> screenSize) {
+                                                std::function<tpw::ui::GameSize()> screenSize,
+                                                std::function<tpw::ui::GameSize()> defaultSize = nullptr) {
     tpw::ui::GameSizeRules rules;
     for (int shape = 0; shape < kUISizeShapeCount; ++shape)
         rules.shapes.push_back(std::to_string(kUISizeShapes[shape].mWide) + ":" + std::to_string(kUISizeShapes[shape].mHigh));
-    rules.chosen = [defaultPreset, screenShape](int setting, int& shape) {
+    rules.chosen = [defaultPreset, screenShape, defaultSize](int setting, int& shape) {
         int32_t width = 0, height = 0;
         if (PortResolutionSize(setting, width, height)) {
+            shape = UI_NearestShape(width, height);
+        } else if (const tpw::ui::GameSize start = defaultSize ? defaultSize() : tpw::ui::GameSize{};
+                   start.width > 0 && PortResolutionPreset(setting, 0) == 0) {
+            width = start.width;   // nothing saved, so the start the game will make
+            height = start.height;
             shape = UI_NearestShape(width, height);
         } else {
             shape = PortResolutionShape(setting);

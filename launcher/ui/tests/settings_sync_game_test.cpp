@@ -503,6 +503,20 @@ void CheckOldValues(const fs::path& root) {
     int shape = -1;
     int32_t wide = 0, high = 0;
 
+    // A small screen's start (platform/feel_defaults.h): nothing saved shows the exact start size; anything saved still wins.
+    {
+        const GameSizeRules deck = PortGameSizeRules(10, [&] { return screenShape; }, [] { return GameSize{1280, 800}; },
+                                                     [] { return GameSize{1280, 800}; });
+        Check(deck.chosen(0, shape) == GameSize{1280, 800}, "default size: nothing saved shows the start size");
+        Check(deck.chosen(1, shape) == GameSize{1280, 800}, "default size: the Mac's own number names no size either");
+        const GameSize saved = deck.chosen(PortResolutionSetting(4, 1), shape);
+        UI_PresetSize(4, UI_ShapeAspect(1), wide, high);
+        Check(saved == GameSize{wide, high}, "default size: a saved preset wins");
+        Check(deck.chosen(static_cast<int>(PortResolutionExact(1920, 1080)), shape) == GameSize{1920, 1080}, "default size: a saved exact size wins");
+        const GameSizeRules none = PortGameSizeRules(10, [&] { return screenShape; }, [] { return GameSize{2880, 1800}; }, [] { return GameSize{}; });
+        UI_PresetSize(10, UI_ShapeAspect(screenShape), wide, high);
+        Check(none.chosen(0, shape) == GameSize{wide, high}, "default size: none given, the preset's size as before");
+    }
     // A file of an earlier version: 0x100 + preset has no shape, so the screen's; both sides agree on the size.
     for (int preset = 1; preset <= kUISizePresetCount; ++preset) {
         const int old = kPortResolutionChosen + preset;

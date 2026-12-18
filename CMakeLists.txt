@@ -533,6 +533,13 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_frame_rate_tests platform/tests/frame_rate_tests.cpp)
   target_include_directories(tpw_frame_rate_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
   add_test(NAME frame_rate COMMAND tpw_frame_rate_tests)
+  # The small-screen starts (platform/feel_defaults.h) and TPW_FRAME_LOG's statistics (platform/frame_log.h): header only.
+  add_executable(tpw_feel_defaults_tests platform/tests/feel_defaults_tests.cpp)
+  target_include_directories(tpw_feel_defaults_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
+  add_test(NAME feel_defaults COMMAND tpw_feel_defaults_tests)
+  add_executable(tpw_frame_log_tests platform/tests/frame_log_tests.cpp)
+  target_include_directories(tpw_frame_log_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
+  add_test(NAME frame_log COMMAND tpw_frame_log_tests)
   # "Smooth motion" (the port's fix smooth, include/PortSmoothMotion.h): the guests' turn step, off (the original's, bit for
   # bit) and on (counted from one tick before the turn), across the tick loop's own timing. Header only, no game.
   add_executable(tpw_smooth_motion_tests platform/tests/smooth_motion_tests.cpp)
