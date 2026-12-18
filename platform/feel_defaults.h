@@ -77,4 +77,21 @@ inline framerate::Limit DefaultFrameLimit(const Screen& screen, bool steamDeck) 
     return half >= framerate::kLowest ? framerate::Limit{framerate::LimitKind::Fixed, half} : framerate::Limit{};
 }
 
+// The Settings box's "Message text size": launcher.ini's notification_text_scale is "normal" or "large". Not saved, a handheld
+// (a small screen or a Steam Deck) starts at Large and every other screen at Normal; a saved value always wins. Large draws the
+// message panel's and the tooltip's text kNotificationLargeScale times larger (overrides/include/PortNotificationText.h).
+inline constexpr const char* kNotificationTextKey = "notification_text_scale";
+inline constexpr const char* kNotificationTextValues[2] = {"normal", "large"};
+inline constexpr float kNotificationLargeScale = 1.4f;
+inline bool DefaultLargeNotificationText(const Screen& screen, bool steamDeck) { return steamDeck || IsSmallScreen(screen); }
+// What the launcher found for this screen (launcher/main.cpp sets it once, before the Settings box or the game reads the key).
+inline bool gDefaultLargeNotificationText = false;
+// The choice a saved value and that default make: 0 Normal, 1 Large.
+inline int NotificationTextChoice(const std::string& saved, bool defaultLarge) {
+    if (saved == kNotificationTextValues[0]) return 0;
+    if (saved == kNotificationTextValues[1]) return 1;
+    return defaultLarge ? 1 : 0;
+}
+inline float NotificationTextScale(int choice) { return choice == 1 ? kNotificationLargeScale : 1.0f; }
+
 }  // namespace tpw::feel

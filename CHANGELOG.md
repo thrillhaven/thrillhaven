@@ -4,6 +4,7 @@
 
 ### New Features
 
+- Settings: a new Message text size switch, Normal or Large. Large makes the text of messages and tooltips bigger, and it starts on Large on the Steam Deck and other small screens. Nothing else on screen changes.
 - Settings: the Frame rate limit is now a list: Display (the default, a frame for every refresh of your screen), Max (no limit, vsync off), 90, 60, 45, 40 and 30. A new Show frame rate switch puts a small frames-a-second counter over the picture, and a Smooth motion switch is there for later, greyed. The game's own pace does not change at any setting
 - Settings: Smooth motion (experimental, off by default) now works: guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. It changes only where they are drawn, never the game itself.
 - Settings: Steady simulation (Automatic, On or Off) keeps park outcomes the same at any frame rate. The ride effects and scripts read the time of the game's own step instead of the moment the frame began. Automatic turns it on only when this port sets another pace than your screen's refresh: a frame rate limit below the refresh rate, the small-screen default limit, or Smooth motion; plain play is unchanged. Guests walking a ride's paths then move at the game's own pace (about 32 steps a second). launcher.ini: `sim_tick_clock` (`auto`, `on` or `off`); the environment's `TPW_SIM_TICK_CLOCK=1` or `0` overrides it. A change applies at the next start.

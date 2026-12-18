@@ -84,6 +84,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/PortGroundPool.h
     include/PortLightningFlash.h
     include/PortSimTickClock.h
+    include/PortNotificationText.h
     include/PortSmoothMotion.h
     include/PortSpriteFringe.h
     include/Ps1PickRotation.h
@@ -546,6 +547,10 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_frame_log_tests platform/tests/frame_log_tests.cpp)
   target_include_directories(tpw_frame_log_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
   add_test(NAME frame_log COMMAND tpw_frame_log_tests)
+  # The Message text size's engine side (the port's fix notiftext, include/PortNotificationText.h): header only, no game files.
+  add_executable(tpw_notification_text_tests tests/host_notification_text.cpp)
+  target_include_directories(tpw_notification_text_tests PRIVATE ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform)
+  add_test(NAME notification_text COMMAND tpw_notification_text_tests)
   # "Smooth motion" (the port's fix smooth, include/PortSmoothMotion.h): the guests' turn step, off (the original's, bit for
   # bit) and on (counted from one tick before the turn), across the tick loop's own timing. Header only, no game.
   add_executable(tpw_smooth_motion_tests platform/tests/smooth_motion_tests.cpp)

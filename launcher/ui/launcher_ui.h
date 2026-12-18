@@ -5,6 +5,7 @@
 // drop events (DROP_BEGIN, DROP_POSITION, DROP_FILE, DROP_COMPLETE; DROP_TEXT is ignored). The window loop is
 // window.h's; the screenshot test drives this class on a software renderer with a scripted backend.
 #pragma once
+#include "../../platform/feel_defaults.h"
 #include "../../platform/frame_rate.h"
 #include "../../platform/sim_tick_resolve.h"
 #include <SDL3/SDL.h>
@@ -78,6 +79,13 @@ inline int DrawDistanceSetting(const std::string& value) {
 inline constexpr bool kDrawDistanceRow = true;
 #else
 inline constexpr bool kDrawDistanceRow = false;
+#endif
+// The Settings box's "Message text size" row (tpw::feel::kNotificationTextKey, TPW_PORT_FIX notiftext): only with the port's fixes, as
+// the setting itself is. Normal draws the message panel's and the tooltip's text as the original does, Large 1.4 times larger.
+#ifdef TPW_PORT_FIX
+inline constexpr bool kNotificationTextRow = true;
+#else
+inline constexpr bool kNotificationTextRow = false;
 #endif
 // The look sensitivity and the fly speed, kept as a multiplier from 0.25 to 4 ("1.25"), in the sliders' quarters (1 to
 // 16). Anything else is 1, four quarters.
@@ -485,6 +493,10 @@ public:
     // The Settings box's Interface size switch, the last row above the Graphics section, where the last frame drew it
     // (scrolled with the box), in points (empty when the box is closed).
     Rect InterfaceSizeRect() const { return settingsOpen_ ? interfaceSizeRect_ : Rect{}; }
+    // The Message text size switch right below it (empty when the box is closed or has no such row), and the choice it
+    // shows: 0 Normal, 1 Large (feel_defaults.h NotificationTextChoice).
+    Rect NotificationTextRect() const { return settingsOpen_ ? notificationTextRect_ : Rect{}; }
+    int NotificationTextChoice() const { return notificationText_; }
     // The Graphics section's switch of SamOptions()[index] in the last frame, in points (empty when the box is closed),
     // and the choice it shows: 0 Default (the detail level's own), else 1 + the index of its choice.
     Rect SamOptionRect(size_t index) const { return settingsOpen_ ? samRects_[index] : Rect{}; }
@@ -798,6 +810,7 @@ private:
     bool freeThroughGround_ = false;
     bool freeGamepad_ = true;
     int interfaceSize_ = 0;         // the Settings box's "Interface size": 0 100%, 1 85%, 2 70%
+    int notificationText_ = 0;      // the Settings box's "Message text size": 0 Normal, 1 Large
     int drawDistance_ = kDrawDistanceDefault;   // the Settings box's "Draw distance" (DrawDistanceSetting)
     std::vector<int> samChoices_;   // the Graphics section: for each of SamOptions(), 0 the detail level's own, else 1 + its choice
     int frameRate_ = 0;             // the Settings box's "Frame rate limit": the shown choice (framerate::ChoiceIndex)
@@ -885,6 +898,7 @@ private:
     Rect smoothMotionRect_;    // last frame's (SmoothMotionRect)
     Rect simTickRect_;         // last frame's (SimTickRect)
     Rect drawDistanceRect_;    // last frame's (DrawDistanceRect)
+    Rect notificationTextRect_;   // last frame's (NotificationTextRect)
     Rect soundPanRect_;        // last frame's (SoundPanRect)
     Rect rideBadgesRect_;      // last frame's (RideBadgesRect)
     Rect lightningFlashRect_;  // last frame's (LightningFlashRect)

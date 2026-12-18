@@ -206,7 +206,7 @@ void KeepSettings(const ImporterBackend& backend, const std::string& prefPath, c
                                      kTouchControlsKey, kTouchSizeKey, kTouchConfirmKey, kTouchHintSeenKey,
 #endif
                                      kFreeSensitivityKey, kFreeFlySpeedKey, kFreeSmoothingKey, kFreeThroughGroundKey,
-                                     kFreeGamepadKey, kDrawDistanceKey, kHideLightningFlashKey,
+                                     kFreeGamepadKey, kDrawDistanceKey, kHideLightningFlashKey, feel::kNotificationTextKey,
                                      kCheckUpdatesKey, kLanguageUsKey, kLanguageEurKey, kOnlineServerKey,
                                      kUpdateLastCheckKey, kUpdateFoundKey};
 #ifdef TPW_TOUCH_INPUT
