@@ -190,7 +190,10 @@ void TestSpeedsAndPause() {
         const float s1 = loop.Pass(1600, smooth != 0);
         const double d1 = Blend(s1, loop.prev, loop.cur);
         bool still = true;
-        for (int i = 0; i < 50; ++i) still = still && Blend(loop.Pass(1600, smooth != 0), loop.prev, loop.cur) == d1;
+        for (int i = 0; i < 50; ++i) {
+            const float st = loop.Pass(1600, smooth != 0);
+            still = still && Blend(st, loop.prev, loop.cur) == d1;
+        }
         Check(still, smooth ? "pause: on, the guest stands still" : "pause: off, the guest stands still");
     }
 }
@@ -207,7 +210,8 @@ void TestCuts() {
     double last = Blend(s, loop.prev, loop.cur);
     bool forward = true;
     for (int i = 1; i < 200; ++i) {
-        const double d = Blend(loop.Pass(5000 + i * 16, true), loop.prev, loop.cur);
+        const float st = loop.Pass(5000 + i * 16, true);   // first: Pass moves prev and cur at a turn
+        const double d = Blend(st, loop.prev, loop.cur);
         forward = forward && d >= last;
         last = d;
     }
