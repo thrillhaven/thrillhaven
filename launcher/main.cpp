@@ -668,7 +668,7 @@ int EarlyOptions(int argc, char** argv, std::string& dataDir) {
             else if (answer.found.empty()) std::printf("answer: up to date, after %.1f s\n", seconds);
             else std::printf("answer: %s is out, after %.1f s\n", answer.found.c_str(), seconds);
             if (answer.answered) {   // then the online server's address, as the window's check asks it (nothing is kept)
-                const tpw::net::OnlinePointer pointer = tpw::net::OnlineServerPointer();
+                const tpw::net::OnlinePointer pointer = tpw::ui::update::Questions().onlinePointer(tpw::net::Limits());
                 if (pointer.ok) std::printf("online server: %s (tpw-port's online.txt)\n", pointer.server.c_str());
                 else std::printf("online server: online.txt not used (%s); built-in %s\n", pointer.why.c_str(),
                                  tpw::net::kOnlineServerBuiltIn);

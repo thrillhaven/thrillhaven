@@ -105,6 +105,11 @@ struct Questions {
         return net::LatestRelease(l);
     };
     std::function<net::OnlinePointer(const net::Limits&)> onlinePointer = [](const net::Limits& l) {
+        if (!net::kAskReleasePage) {   // Beta 1 reaches no other project's repository: the built-in address stands
+            net::OnlinePointer none;
+            none.why = "not asked in this build";
+            return none;
+        }
         return net::OnlineServerPointer(l);
     };
 };

@@ -188,7 +188,7 @@ $TpwInstallCode = @(& {
     $ErrorActionPreference = 'Continue'   # a native program's stderr must not stop the script; exit codes decide
     $ProgressPreference = 'SilentlyContinue'
 
-    $Repo = 'https://github.com/ThemeParkWorldDecomp/tpw-port.git'
+    $Repo = 'https://github.com/thrillhaven/thrillhaven.git'
     if ($env:TPW_INSTALL_REPO) { $Repo = $env:TPW_INSTALL_REPO }
     $Stub = [bool]$env:TPW_INSTALL_STUB
     # A wrong address must fail, never wait for a password nobody sees, in a terminal or a window.

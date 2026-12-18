@@ -3136,7 +3136,7 @@ flatpak_path_line() {
 
 flatpak_main() {
     UI=plain
-    REPO=${TPW_INSTALL_REPO:-https://github.com/ThemeParkWorldDecomp/tpw-port.git}
+    REPO=${TPW_INSTALL_REPO:-https://github.com/thrillhaven/thrillhaven.git}
     UPDATE=0
     LAUNCH=1
     UNINSTALL=0
@@ -3356,7 +3356,7 @@ main() {
         scrub_tee "$TPW_INSTALL_SCRUB"
         return $?
     fi
-    REPO=${TPW_INSTALL_REPO:-https://github.com/ThemeParkWorldDecomp/tpw-port.git}
+    REPO=${TPW_INSTALL_REPO:-https://github.com/thrillhaven/thrillhaven.git}
     DIR=""
     CHANNEL=""
     UPDATE=0
