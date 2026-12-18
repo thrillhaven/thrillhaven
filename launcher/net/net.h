@@ -44,6 +44,10 @@ struct Release {
     std::string why;       // when not answered
 };
 Release LatestRelease(const Limits& limits = {});
+// Whether the launcher itself asks the release page. Off while the page it was forked from (a different project's
+// 0.6.x versions) is the only one it knows: that answer would offer a foreign build as "newer" and could replace an
+// install. Turn on only after kRepoPage (net.cpp) names this project's own release page. Tests inject their own questions.
+inline constexpr bool kAskReleasePage = false;
 // The parse alone: curl's "-w '%{http_code} %{redirect_url}'" line.
 Release ParseLatestRelease(const std::string& curlLine);
 

@@ -283,6 +283,14 @@ void TestProcessFolder(const fs::path& root, const std::string& self) {
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "TPW_NET_CURL", "", true);
 }
 
+// The launcher's own default question must not reach any release page while the only page it knows is another project's.
+void TestDefaultAsksNothing() {
+    ui::update::Questions defaults;
+    const net::Release none = defaults.latestRelease(net::Limits{});
+    Check(!net::kAskReleasePage, "the release page is not asked while the launcher knows no page of its own");
+    Check(none.answered && none.version.empty(), "default question: answered, no release yet");
+}
+
 void TestVersions() {
     using namespace ui::update;
     Version v;
@@ -737,6 +745,7 @@ int main(int argc, char** argv) {
     const std::string self = fs::absolute(fs::u8path(argv[0])).u8string();
 
     TestParsers();
+    TestDefaultAsksNothing();
     TestVersions();
     TestFakeCurl(self);
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "TPW_NET_FAKE", "", true);
