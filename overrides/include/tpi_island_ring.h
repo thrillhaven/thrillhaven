@@ -4,16 +4,17 @@
 // (Arabian Nights, Polar Zone, Land of Invention) stand in a row 200 apart at z 930, north of the first square: inside the
 // lobby's sea (lobby.wad's terrain/Base.MD2, a disk at least 523 in radius round (550.5, 553.1); each island's centre is 96 or
 // more inside its edge) and out of the first ring's fog (the lobby's fog ends 250 away, and the nearest ring-two island is
-// 263 from the farthest place the browsing camera reaches in ring one), as list entries 4, 5 and 6. Tab (and a right click on
-// the view) flies the camera between the rings; the left and right arrows and the panel's buttons browse the ring the camera
-// is in.
-// The functions here are the pure part (which ring a world is in, which island comes next, where the camera lands, the way it
+// 263 from the farthest place the browsing camera reaches in ring one), as list entries 4, 5 and 6. the left and
+// right arrows and the panel's buttons walk all of them as one loop (the original four, then the three worlds, then round to
+// the first), flying the camera between the rings when the next island is in the other one; Tab (and a right click on the
+// view) stay as optional shortcuts that fly to the other ring.
+// The functions here are the pure part (which ring a world is in, which island comes next in the loop, where the camera lands, the way it
 // flies there), so a
 // host test (tests/host_tpi_island_ring.cpp) can run them without the game; src/game/online/lobby_island.cpp and
 // lobby_parser.cpp apply them to the screen's list. Only with the port's fixes (the original has one ring and no Tab).
 #pragma once
 
-// TPW_PORT_FIX mods tpi_island_ring | Mac: one ring of four islands, no such header | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h): the pure ring functions (which ring a world is in, the next island in a ring, where the camera lands, Tab's flight over the islands) that src/game/online/lobby_island.cpp and lobby_parser.cpp apply with the mod on | Why: tpw-mods tpi-worlds: the mod's three worlds form a second ring of islands | Off: nothing, the header is empty
+// TPW_PORT_FIX mods tpi_island_ring | Mac: one ring of four islands, no such header | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h): the pure ring functions (which ring a world is in, the next island in the loop of all, where the camera lands, the flight over the islands) that src/game/online/lobby_island.cpp and lobby_parser.cpp apply with the mod on | Why: tpw-mods tpi-worlds: the mod's three worlds form a second ring of islands | Off: nothing, the header is empty
 
 #include <cmath>
 #include <cstddef>
@@ -45,10 +46,6 @@ static_assert(kTpiRingOneSlots + static_cast<int32_t>(kTpiWorldCount) <= 10, "th
 // The most islands the ring logic looks at (the list is seven with the mod on; the lobby description has ten places).
 inline constexpr size_t kTpiIslandMax = 16;
 
-// The hint under the screen's top, in the game's own small font, with the mod on and ring two present: which ring Tab goes to.
-inline constexpr char16_t kTpiRingHintToTwo[] = u"Tab: Arabian Nights, Polar Zone, Land of Invention";
-inline constexpr char16_t kTpiRingHintToOne[] = u"Tab: the original islands";
-
 // The index of the world whose level folder is `folder` in kTpiIslandWorlds (letters in either case, as the game compares
 // theme names), or -1 for anything else (an original world, an empty or missing name).
 inline int32_t TpiWorldIndex(const char* folder) {
@@ -72,16 +69,12 @@ inline int32_t TpiWorldIndex(const char* folder) {
 // The ring an island of world `folder` is in: 1 for the mod's worlds, 0 for the original four (and anything else).
 inline int32_t TpiIslandRing(const char* folder) { return TpiWorldIndex(folder) >= 0 ? 1 : 0; }
 
-// The island after (forwards) or before the one at `current` in the same ring, wrapping round the list of `count` islands
-// whose rings are `rings`: the arrows browse one ring. The current one when it is alone in its ring.
-inline size_t TpiNextInRing(const int32_t* rings, size_t count, size_t current, bool forwards) {
+// The island after (forwards) or before the one at `current` in the list of `count` islands, wrapping round: the arrows walk
+// the whole list (the original four, then the mod's worlds, then the first again) as one loop. With the mod's content missing
+// the list is the original four and this is the Mac's wrap. `current` when the list is empty or `current` is not in it.
+inline size_t TpiNextInList(size_t count, size_t current, bool forwards) {
     if (count == 0 || current >= count) return current;
-    size_t at = current;
-    for (size_t step = 0; step < count; ++step) {
-        at = forwards ? (at + 1 == count ? 0 : at + 1) : (at == 0 ? count - 1 : at - 1);
-        if (rings[at] == rings[current]) return at;
-    }
-    return current;
+    return forwards ? (current + 1 == count ? 0 : current + 1) : (current == 0 ? count - 1 : current - 1);
 }
 
 // Where Tab lands in ring `target`: the island last looked at there (`remembered`, an index, or -1 for none) if it is still

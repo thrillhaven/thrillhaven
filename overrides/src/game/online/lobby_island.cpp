@@ -38,12 +38,9 @@
 #include "ui_publishParkPanel.h"
 #include "UIInterface.h"
 #include "World.h"
-// TPW_PORT_FIX mods lobby_island | Mac: none | Port: TPW_MOD_HOOK tpi_islands: the mod's switch and worlds (include/TpiWorlds.h), the pure ring functions (include/tpi_island_ring.h) and the UI headers the ring hint draws with | Why: tpw-mods tpi-worlds: the second ring's code below uses them | Off: nothing
+// TPW_PORT_FIX mods lobby_island | Mac: none | Port: TPW_MOD_HOOK tpi_islands: the mod's switch and worlds (include/TpiWorlds.h), the pure ring functions (include/tpi_island_ring.h) | Why: tpw-mods tpi-worlds: the second ring's code below uses them | Off: nothing
 #include "TpiWorlds.h"
 #include "tpi_island_ring.h"
-#include "Text.h"
-#include "UI_Base.h"
-#include "ui_DrawObject.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -322,8 +319,8 @@ float Pick(CLBLobby& lobby, float centre, float size) {
     return centre + ppc_fmsubs(size, draw, half);
 }
 
-// TPW_PORT_FIX mods GotoIsland | Mac: none | Port: TPW_MOD_HOOK tpi_islands: TpiNextInRing (defined further down) declared ahead of GotoIsland, which browses the ring in view with it | Why: tpw-mods tpi-worlds | Off: nothing
-CLBIsland* TpiNextInRing(const CLBScreenComponentIslands& screen, CLBIsland* island, bool forwards);   // TPW_MOD_HOOK tpi_islands, below
+// TPW_PORT_FIX mods GotoIsland | Mac: none | Port: TPW_MOD_HOOK tpi_islands: TpiGoToNextIsland (defined further down) declared ahead of GotoIsland, which walks all the islands as one loop with it | Why: tpw-mods tpi-worlds | Off: nothing
+void TpiGoToNextIsland(CLBScreenComponentIslands& screen, CLBIsland* island, bool forwards);   // TPW_MOD_HOOK tpi_islands, below
 
 // GotoNextIsland and GotoPreviousIsland: when the screen is idle (state 0) and has islands, the
 // island after (before) the current one, wrapping round, becomes the current one and its two
@@ -341,9 +338,9 @@ void GotoIsland(CLBScreenComponentIslands& screen, bool forwards) {
     if (island == nullptr) {
         screen.SetCurrentIsland(forwards ? list->mHead->mData : list->mTail->mData);
     }
-    // TPW_PORT_FIX mods GotoIsland | Mac: the island after (before) the current one in the list, wrapping round | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h; include/tpi_island_ring.h): with the mod on, the next (previous) island of the current island's ring, wrapping round that ring | Why: tpw-mods tpi-worlds: the arrows browse the ring in view, Tab changes ring | Off: the list
+    // TPW_PORT_FIX mods GotoIsland | Mac: the island after (before) the current one in the list, wrapping round | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h; include/tpi_island_ring.h): with the mod on, the next (previous) island of the whole list, wrapping round, the camera flying between the rings when it crosses | Why: tpw-mods tpi-worlds: one loop through all seven islands, no keyboard needed (a Steam Deck has none) | Off: the list
     else if (gModTpiIslands) {
-        screen.SetCurrentIsland(TpiNextInRing(screen, island, forwards));
+        TpiGoToNextIsland(screen, island, forwards);
     }
     else if (island == (forwards ? list->mTail->mData : list->mHead->mData)) {
         screen.SetCurrentIsland(forwards ? list->mHead->mData : list->mTail->mData);
@@ -360,9 +357,9 @@ void GotoIsland(CLBScreenComponentIslands& screen, bool forwards) {
 
 // TPW_PORT_FIX mods lobby_island | Mac: one ring of four islands | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h; include/tpi_island_ring.h): with the mod on the screen's list holds a
 // second ring, the mod's worlds (platform/tpi_content.h, told by the island's world folder), placed by ParseThemeDescriptor;
-// these helpers keep the arrows in one ring, fly the camera between the rings on Tab or a right click (up, across in open air
-// and down to the near side of the island, include/tpi_island_ring.h's TpiPlanFlight), remember the island last looked at in
-// each ring, and show a hint line (the game's small font, under the screen's top) that the other ring exists
+// these helpers walk the arrows through all the islands as one loop, fly the camera between the rings when the arrows cross
+// (and on Tab or a right click, as optional shortcuts: up, across in open air and down to the near side of the island,
+// include/tpi_island_ring.h's TpiPlanFlight), and remember the island last looked at in each ring
 // | Why: tpw-mods tpi-worlds: the original four keep their places and the three new worlds have their own ring | Off: none of
 // this runs (the list is the original four and the arrows walk it as the Mac did)
 int32_t TpiRing(const CLBIsland* island) { return tpw::TpiIslandRing(island->mName.mData); }
@@ -373,10 +370,6 @@ CLBIsland* gTpiRingLast[2] = {nullptr, nullptr};
 // the current island is another or the camera stops browsing).
 tpw::TpiFlight gTpiFlight = {};
 const CLBIsland* gTpiFlightIsland = nullptr;
-// The hint window (a child of the lobby's window), or null while there is none.
-InterfaceWindow* gTpiRingHint = nullptr;
-constexpr int32_t kTpiRingHintId = 0x7b1a51;   // not one of the lobby's window ids (0x1e0e8.. are the island panel's, 0x8cfd55 the version's)
-constexpr int16_t kTpiRingHintTop = 0x1c;      // in the interface's 2048 x 1536 units
 
 // The screen's islands in list order, with their rings; how many (at most kTpiIslandMax).
 size_t TpiCollect(const CLBScreenComponentIslands& screen, CLBIsland** islands, int32_t* rings) {
@@ -389,51 +382,35 @@ size_t TpiCollect(const CLBScreenComponentIslands& screen, CLBIsland** islands, 
     return count;
 }
 
-// The next (previous) island of the current island's ring, as GotoIsland walks the whole list.
-CLBIsland* TpiNextInRing(const CLBScreenComponentIslands& screen, CLBIsland* island, bool forwards) {
+// Makes `island` (already the screen's current one) the camera's goal by a flight: the circle's angle turned to face where the
+// camera is, then up, across in open air and down to the near side of the island (tpw::TpiPlanFlight).
+void TpiStartFlight(CLBScreenComponentIslands& screen, CLBIsland* island) {
+    const tpw::TpiPoint camera = {screen.mCameraPos.x, screen.mCameraPos.y, screen.mCameraPos.z};
+    screen.mAngle = Wrap(tpw::TpiFacingAngle(camera, island->mPosition.x, island->mPosition.z));
+    const tpw::TpiPoint goal = {
+        ppc_fmadds(screen.mRadius, static_cast<float>(std::sin(static_cast<double>(screen.mAngle))), island->mPosition.x),
+        island->mPosition.y + screen.mHeight,
+        ppc_fmadds(screen.mRadius, static_cast<float>(std::cos(static_cast<double>(screen.mAngle))), island->mPosition.z)};
+    gTpiFlight = tpw::TpiPlanFlight(camera, goal);
+    gTpiFlightIsland = island;
+}
+
+// The arrows with the mod on: the next (previous) island of the whole list, wrapping round (the original four, the mod's three,
+// the first again). When it is in the other ring, or an earlier flight is still under way, the camera flies there as Tab does
+// (a plain glide would go through the islands between); within a ring it glides as ever. The sounds are GotoIsland's.
+void TpiGoToNextIsland(CLBScreenComponentIslands& screen, CLBIsland* island, bool forwards) {
     CLBIsland* islands[tpw::kTpiIslandMax];
     int32_t rings[tpw::kTpiIslandMax];
     const size_t count = TpiCollect(screen, islands, rings);
+    CLBIsland* next = island;
     for (size_t i = 0; i < count; ++i)
-        if (islands[i] == island) return islands[tpw::TpiNextInRing(rings, count, i, forwards)];
-    return island;
-}
-
-// Whether the list has an island of ring two (the mod's content is there); without one Tab and the hint do nothing.
-bool TpiHasRingTwo(const CLBScreenComponentIslands& screen) {
-    for (auto* node = screen.mIslands->mHead; node != nullptr; node = node->mNext)
-        if (TpiRing(node->mData) != 0) return true;
-    return false;
-}
-
-void TpiHideHint() {
-    if (gTpiRingHint == nullptr) return;
-    UI_SendMessage(gTpiRingHint, 4, 0, 0);
-    gTpiRingHint = nullptr;
-}
-
-// The hint, as UI_CreateVersionNumber (src/game/ui/ui_main.cpp) draws the version under the lobby: measured in font 6, scaled
-// from the screen's pixels to the interface's units, centred under the screen's top. Which text depends on the ring in view.
-void TpiShowHint(const CLBScreenComponentIslands& screen) {
-    TpiHideHint();
-    if (!gModTpiIslands || gLobby == nullptr || gLobby->mWindow == nullptr || screen.mCurrent == nullptr) return;
-    if (!TpiHasRingTwo(screen)) return;
-    const char16_t* label = TpiRing(screen.mCurrent) == 0 ? tpw::kTpiRingHintToTwo : tpw::kTpiRingHintToOne;
-    const TbRect limit = {0, 0, 32000, 32000};
-    TbRect size = {0, 0, 0, 0};
-    UI_MeasureText(label, limit, 6, 0, 0, 0, &size);
-    if (gUIRealScreenWidth == 0 || gUIRealScreenHeight == 0) return;
-    const int32_t width = ((size.right - size.left) * 0x800) / static_cast<int32_t>(gUIRealScreenWidth);
-    const int32_t height = ((size.bottom - size.top) * 0x600) / static_cast<int32_t>(gUIRealScreenHeight);
-    const int32_t left = 0x400 - width / 2;
-    const int32_t top = kTpiRingHintTop;
-    InterfaceWindow* window = gLobby->mWindow->CreateObject(1, 3, kTpiRingHintId, static_cast<int16_t>(left), static_cast<int16_t>(top),
-                                                            static_cast<int16_t>(left + width), static_cast<int16_t>(top + height));
-    if (window == nullptr) return;
-    window->SetClientDrawObject(new InterfaceTextObjectSprite(nullptr));
-    window->SetFont(&gText.mFonts[gText.mResolutionGroup * 13 + 6]);
-    window->SetClientDrawText(const_cast<char16_t*>(label));
-    gTpiRingHint = window;
+        if (islands[i] == island) next = islands[tpw::TpiNextInList(count, i, forwards)];
+    const int32_t ring = TpiRing(island);
+    const bool crosses = TpiRing(next) != ring;
+    if (crosses) gTpiRingLast[ring] = island;
+    const bool flying = gTpiFlightIsland != nullptr;
+    screen.SetCurrentIsland(next);
+    if (next != island && (crosses || flying)) TpiStartFlight(screen, next);
 }
 
 // Tab (or a right click on the view) while browsing: the camera flies to the other ring, to the island last looked at there
@@ -460,20 +437,12 @@ void TpiSwitchRing(CLBScreenComponentThemeIslands& screen) {
     old->mSound1 = 0;
     screen.SetCurrentIsland(islands[landing]);
     CLBIsland* island = screen.mCurrent;
-    const tpw::TpiPoint camera = {screen.mCameraPos.x, screen.mCameraPos.y, screen.mCameraPos.z};
-    screen.mAngle = Wrap(tpw::TpiFacingAngle(camera, island->mPosition.x, island->mPosition.z));
-    const tpw::TpiPoint goal = {
-        ppc_fmadds(screen.mRadius, static_cast<float>(std::sin(static_cast<double>(screen.mAngle))), island->mPosition.x),
-        island->mPosition.y + screen.mHeight,
-        ppc_fmadds(screen.mRadius, static_cast<float>(std::cos(static_cast<double>(screen.mAngle))), island->mPosition.z)};
-    gTpiFlight = tpw::TpiPlanFlight(camera, goal);
-    gTpiFlightIsland = island;
+    TpiStartFlight(screen, island);
     island->mSound1 = SOUND_SendEvent(island->mSound1, gLobbyIslandSounds[(island->mSoundSet) * 2 + 1], 1, 0, 0, 0);
     island->mSound2 = SOUND_SendEvent(island->mSound2, gLobbyIslandSounds[(island->mSoundSet) * 2], 2, 0, 0, 0);
     SOUND_Tick();
     ShowIslandLobbyController();
     UpdateIslandLobbyUI();
-    TpiShowHint(screen);
 }
 }  // namespace
 
@@ -828,7 +797,6 @@ uint32_t CLBScreenComponentThemeIslands::ProcessCancel() {
     }
     ShowIslandLobbyController();
     UpdateIslandLobbyUI();
-    if (gModTpiIslands) TpiShowHint(*this);   // TPW_MOD_HOOK tpi_islands: the hint comes back with the panels
     return handled;
 }
 
@@ -854,11 +822,10 @@ void CLBScreenComponentThemeIslands::Show() {
     UpdateIslandLobbyUI();
     ResetAdvisorTimeout();
     UpdateSigns();
-    // TPW_PORT_FIX mods CLBScreenComponentThemeIslands::Show | Mac: (none) | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h; include/tpi_island_ring.h): with the mod on, the islands last looked at in each ring and Tab's flight are forgotten (the islands were made anew) and the hint goes up | Why: tpw-mods tpi-worlds | Off: nothing
+    // TPW_PORT_FIX mods CLBScreenComponentThemeIslands::Show | Mac: (none) | Port: TPW_MOD_HOOK tpi_islands (gModTpiIslands, include/TpiWorlds.h; include/tpi_island_ring.h): with the mod on, the islands last looked at in each ring and the flight are forgotten (the islands were made anew) | Why: tpw-mods tpi-worlds | Off: nothing
     gTpiRingLast[0] = nullptr;
     gTpiRingLast[1] = nullptr;
     gTpiFlightIsland = nullptr;
-    if (gModTpiIslands) TpiShowHint(*this);
     CLBIsland* island = mCurrent;
     if (island != nullptr) {
         island->mSound1 = SOUND_SendEvent(island->mSound1, gLobbyIslandSounds[island->mSoundSet * 2 + 1], 1, 0, 0, 0);
@@ -878,7 +845,6 @@ void CLBScreenComponentThemeIslands::Hide() {
     gLobbyMeshes->DeleteMeshInstanceListEntries();
     HidePanels();
     RemoveIslandLobbyController();
-    TpiHideHint();   // TPW_MOD_HOOK tpi_islands: the hint goes with the panels (null when there was none)
 }
 
 void CLBScreenComponentThemeIslands::ShowPanels() { ShowIslandLobbyController(); }
@@ -910,7 +876,6 @@ void CLBScreenComponentThemeIslands::StartCurrentIslandZoom() {
     mCameraState = 1;
     KeyParticlePOUFFE();
     HideIslandLobbyController();
-    TpiHideHint();   // TPW_MOD_HOOK tpi_islands: the hint goes with the panel while the camera zooms in
 }
 
 // The zoom has finished: the theme of the island becomes the current theme and the lobby is done (state 2).
