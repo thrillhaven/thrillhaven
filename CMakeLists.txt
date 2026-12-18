@@ -83,6 +83,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/PortGroundPad.h
     include/PortGroundPool.h
     include/PortLightningFlash.h
+    include/PortSimTickClock.h
     include/PortSmoothMotion.h
     include/PortSpriteFringe.h
     include/Ps1PickRotation.h
@@ -537,6 +538,11 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_smooth_motion_tests platform/tests/smooth_motion_tests.cpp)
   target_include_directories(tpw_smooth_motion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/overrides/include)
   add_test(NAME smooth_motion COMMAND tpw_smooth_motion_tests)
+  # The tick-time sim clock (the port's fix simclock, include/PortSimTickClock.h): off, every reading the original's; on, the
+  # same events at every pass step, with the original's dependence on the step as the positive control. Header only, no game.
+  add_executable(tpw_sim_tick_clock_tests platform/tests/sim_tick_clock_tests.cpp)
+  target_include_directories(tpw_sim_tick_clock_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/overrides/include)
+  add_test(NAME sim_tick_clock COMMAND tpw_sim_tick_clock_tests)
   # The test runs' fixed clock (TPW_FIXED_CLOCK, platform/sams_core.cpp), which is read once a run: a run of its own.
   add_test(NAME fixed_clock COMMAND tpw_platform_tests --fixed-clock)
   if(TPW_DESKTOP_TOUCH)

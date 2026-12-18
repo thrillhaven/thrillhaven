@@ -42,6 +42,7 @@
 #include "TPMain.h"
 #include "port_wasd.h"
 #include "PortLightningFlash.h"
+#include "PortSimTickClock.h"
 #include "PortSmoothMotion.h"
 #include "tpw_probe.h"
 #include "ResolutionBalance.h"
@@ -1544,6 +1545,15 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
             tpw::Log("smooth motion: %s (TPW_SMOOTH_MOTION)", gPortSmoothMotion ? "on" : "off");
         } else if (gPortSmoothMotion) {
             tpw::Log("smooth motion: on (the launcher's Settings)");
+        }
+        // Tick-time clock for the park simulation (gPortSimTickClock, include/PortSimTickClock.h): hidden and experimental, off
+        // unless launcher.ini says sim_tick_clock=1 (no Settings box row); TPW_SIM_TICK_CLOCK (1 or 0) wins over it.
+        gPortSimTickClock = tpw::framerate::ParseSwitch(backend.Setting(tpw::simclock::kSettingKey));
+        if (const char* env = std::getenv("TPW_SIM_TICK_CLOCK"); env != nullptr && env[0] != '\0') {
+            gPortSimTickClock = std::string(env) == "1";
+            tpw::Log("tick-time sim clock: %s (TPW_SIM_TICK_CLOCK)", gPortSimTickClock ? "on" : "off");
+        } else if (gPortSimTickClock) {
+            tpw::Log("tick-time sim clock: on (launcher.ini sim_tick_clock)");
         }
     }
     if (choice.skipIntro) {

@@ -44,6 +44,8 @@
 #include "SaveLoad.h"
 // TPW_PORT_FIX rideloadskip SkippedTimeControls | Mac: no such header | Port: include/SavedRideTypes.h, the fix's own header (tpw-port only) | Why: the fix's code in this file
 #include "SavedRideTypes.h"
+// TPW_PORT_FIX simclock gPortSimTickClock | Mac: no such header | Port: include/PortSimTickClock.h, the fix's own header (tpw-port only) | Why: the fix's code in this file
+#include "PortSimTickClock.h"
 #include "Serialise.h"
 #include "SkyObjects.h"
 #include "TbError.h"
@@ -288,7 +290,11 @@ int32_t CSaveableTime::Load(void* file) {
 // nothing else is looked at: not the library's own result.
 
 // 0x1015778c
-int32_t CSaveableTime::ReadSaveableTime() { return mAdjustment + ReadFixableTime(); }
+// TPW_PORT_FIX simclock CSaveableTime::ReadSaveableTime | Mac: the reading, always | Port: with gPortSimTickClock, the game clock (gClock) answers tpw::simclock's pinned time while GAMESYSTEM_Tick pins it (inside the park's ticks, around RSSE_RenderTick); off, the reading | Why: code inside a tick saw the pass's time, so the same park played at another frame rate took other turns (spikes W3a, v3-RNG)
+int32_t CSaveableTime::ReadSaveableTime() {
+    if (TPW_SIM_TICK_CLOCK_ON() && this == &gClock.mTime) return tpw::simclock::Answer(mAdjustment + ReadFixableTime());
+    return mAdjustment + ReadFixableTime();
+}
 
 // 0x101577fc: after a load, makes the clock read the saved time now.
 void CSaveableTime::AdjustTime() { mAdjustment = static_cast<int32_t>(mSavedTime) - ReadFixableTime(); }

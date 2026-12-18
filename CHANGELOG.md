@@ -6,6 +6,7 @@
 
 - Settings: the Frame rate limit is now a list: Display (the default, a frame for every refresh of your screen), Max (no limit, vsync off), 90, 60, 45, 40 and 30. A new Show frame rate switch puts a small frames-a-second counter over the picture, and a Smooth motion switch is there for later, greyed. The game's own pace does not change at any setting
 - Settings: Smooth motion (experimental, off by default) now works: guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. It changes only where they are drawn, never the game itself.
+- Experimental and hidden (launcher.ini `sim_tick_clock=1`, off by default): the park runs the same at any frame rate. The ride effects and scripts read the time of the game's own step instead of the moment the frame began, so the same park no longer takes other turns at 30, 60 or 120 frames a second. Guests walking a ride's paths then move at the game's own pace (about 32 steps a second).
 
 ## 0.6.5 (2026-11-28)
 

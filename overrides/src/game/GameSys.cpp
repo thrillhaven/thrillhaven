@@ -52,6 +52,7 @@
 // TPW_PORT_FIX freecam GAMESYSTEM_Tick | Mac: the ear is at the eye only in first person | Port: also while the Free camera flies (PortFreeHearsFromEye) | Why: sound heard from the eye in fly mode, as SPEC asks
 #include "PortFreeCamera.h"   // PortFreeHearsFromEye (freecam, GAMESYSTEM_Tick)
 #include "PortSmoothMotion.h"   // gPortSmoothMotion, PortSmoothTurnStep (smooth, GAMESYSTEM_Tick)
+#include "PortSimTickClock.h"   // gPortSimTickClock, tpw::simclock (simclock, GAMESYSTEM_Tick)
 #include "TPCoaster.h"
 #include "TPConfig.h"
 #include "TPDialog.h"
@@ -630,6 +631,10 @@ uint32_t GAMESYSTEM_Tick() {
         if (gTickNow - gTickTime > 2000) gTickTime = gTickNow - 2000;
         while (gTickNow > gTickTime) {
             gTickTime += 31; TPW_TEST_DIGEST_BEFORE_TICK();
+            // TPW_PORT_FIX simclock GAMESYSTEM_Tick | Mac: inside a tick the game clock answers the pass's reading, and RSSE_RenderTick moves the ride effects' walks on once a pass | Port: with gPortSimTickClock (launcher.ini sim_tick_clock=1, hidden, off by default) the clock answers the tick's label, and between two ticks of one pass RSSE_RenderTick runs at the first one's label (tpw::simclock, include/PortSimTickClock.h); off, nothing runs here | Why: the same park played at another frame rate took other turns (spikes W3a, v3-RNG)
+            if (TPW_SIM_TICK_CLOCK_ON())
+                tpw::simclock::BeforeTick(static_cast<int32_t>(gTickTime), ((gTPWFlags & 8) != 0 || (gGameOptions & kGameOptionFullScreen) == 0)
+                                                                              ? RSSE_RenderTick : nullptr);
             ++gTickCount;
             if ((gTPWFlags & 8) == 0 && (gGameOptions & kGameOptionFullScreen) != 0) continue;
             PAR_Tick();
@@ -668,6 +673,7 @@ uint32_t GAMESYSTEM_Tick() {
                 FLY_SetFlyZone();
             }
         }
+        if (TPW_SIM_TICK_CLOCK_ON()) tpw::simclock::AfterTicks();   // simclock: the clock answers the pass's reading again
         if ((gTPWFlags & 8) != 0 || (gGameOptions & kGameOptionFullScreen) == 0) {
             // hear from the camera in first person, else from halfway to what it looks at
             const float x = gCameraMatrix.m[3][0];
@@ -688,7 +694,8 @@ uint32_t GAMESYSTEM_Tick() {
             SOUND_Tick();
             ADV_Tick();
             gUIInterface.Process();
-            RSSE_RenderTick();
+            // TPW_PORT_FIX simclock GAMESYSTEM_Tick | Mac: RSSE_RenderTick reads the pass's clock | Port: with gPortSimTickClock it reads the last tick's label (tpw::simclock::RunAt); off, the original's call | Why: it moves the ride effects' walks on (on the ride, off it), which the ride scripts wait for, so its reading decided which tick that happened in
+            if (TPW_SIM_TICK_CLOCK_ON()) tpw::simclock::RunAt(static_cast<int32_t>(gTickTime), RSSE_RenderTick); else RSSE_RenderTick();
             gGameWorld->UpdateBumperCarsInEngine(static_cast<float>(gTickNow - gTickTime) / 31.0f);
             FLY_Draw(static_cast<float>(gTickNow - gLastFlyTime) / 62.0f);
             // TPW_PORT_FIX smooth GAMESYSTEM_Tick | Mac: the guests' and staff's turn step is (gTickNow - gLastTurnTime) / 248, below 0 for a frame or two after each turn | Port: with gPortSmoothMotion (the launcher's "Smooth motion", off by default) counted from one tick before the turn's label (tpw::PortSmoothTurnStep, include/PortSmoothMotion.h); off, the original's line, unchanged | Why: at 60 and 90 frames a second the guests held still after every turn, then jumped (spike M1); drawing only
