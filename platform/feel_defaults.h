@@ -5,9 +5,8 @@
 // --resolution and --aspect all win over them, and a screen that is not small (nor a Steam Deck) starts exactly as before.
 //
 // Why: the game's own start is the largest preset (3840 x 2400 on a 16:10 screen), drawn offscreen and scaled down. A Deck's GPU
-// runs that at 17 to 27 passes a second. Drawn at the screen's own 1280 x 800 it runs far faster, and with vsync on every refresh
-// of the Deck's 90 Hz screen, a frame that misses its 11 ms turn waits for the next one (45), so an even 45 looks smoother than
-// an uneven 56.
+// runs that at 17 to 27 passes a second. Drawn at the screen's own 1280 x 800 it runs far faster, so the frame rate limit starts
+// at Display rate (DefaultFrameLimit).
 #pragma once
 #include <cmath>
 #include <string>
@@ -68,14 +67,11 @@ inline Size DefaultRenderSize(const Screen& screen, bool steamDeck) {
     return IsPlayableSize(size.wide, size.high) ? size : Size{};
 }
 
-// The frame rate limit to start at when launcher.ini has none: half of a refresh rate above 60 Hz on the same screens as above
-// (90 Hz: 45, 120 Hz: 60), otherwise Display rate (no default). Never below the lowest limit the Settings box offers.
-inline framerate::Limit DefaultFrameLimit(const Screen& screen, bool steamDeck) {
-    const bool handheldClass = IsSmallScreen(screen) || steamDeck;
-    if (!handheldClass || !(screen.refreshHz > kFastRefreshHz)) return {};
-    const int half = static_cast<int>(std::floor(screen.refreshHz / 2.0f + 0.5f));
-    return half >= framerate::kLowest ? framerate::Limit{framerate::LimitKind::Fixed, half} : framerate::Limit{};
-}
+// The frame rate limit to start at when launcher.ini has none: Display rate (the screen's own refresh, no limit) on every screen,
+// a Steam Deck's 90 Hz included. An earlier build started a fast handheld at half its refresh (90 Hz: 45); with a render size of the
+// panel's own pixels the Deck holds its full refresh, so that cap only cost smoothness. Kept as a function, with the screen and
+// the Deck flag, so a screen that proves to need a cap can get one here without touching the launcher.
+inline framerate::Limit DefaultFrameLimit(const Screen& /*screen*/, bool /*steamDeck*/) { return {}; }
 
 // The Settings box's "Message text size": launcher.ini's notification_text_scale is "normal" or "large". Not saved, a handheld
 // (a small screen or a Steam Deck) starts at Large and every other screen at Normal; a saved value always wins. Large draws the
