@@ -782,7 +782,7 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
     add_test(NAME gamepad COMMAND tpw_host_gamepad)
   endif()
   # The TPI Worlds and Rides mod's second ring of islands (TPW_MOD_HOOK tpi_islands, include/tpi_island_ring.h): which ring a
-  # world is in, where the arrows go inside a ring, where Tab lands, and that ring two stands out of ring one's fog. The original
+  # world is in, where the arrows go (all islands as one loop), where Tab lands, and that ring two stands out of ring one's fog. The original
   # has one ring, so the program is made only with the port's fixes. No game data.
   if(TPW_PORT_FIX)
     add_executable(tpw_host_tpi_island_ring ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_tpi_island_ring.cpp)

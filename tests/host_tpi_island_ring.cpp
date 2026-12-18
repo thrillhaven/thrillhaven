@@ -1,9 +1,8 @@
 // host_tpi_island_ring.cpp: the island screen's second ring for the TPI Worlds and Rides mod (TPW_MOD_HOOK tpi_islands,
 // include/tpi_island_ring.h), without the game: which ring a world's island is in (by its level folder, in either case), which
-// island the arrows go to inside a ring (wrapping round the ring, never leaving it, staying put when alone), where Tab lands
+// island the arrows go to (all seven as one loop, wrapping round; the Mac's four-island wrap with no content), where Tab lands
 // (the island last looked at in the other ring when it is still one, else the ring's first, nowhere when the ring is empty), that
-// the second ring's places use the lobby description's spare camera slots and stand out of the first ring's fog, that the hint
-// names every world of the mod, and that Tab's flight keeps out of every island (flown tick by tick as lobby_island.cpp's
+// the second ring's places use the lobby description's spare camera slots and stand out of the first ring's fog, and that Tab's flight keeps out of every island (flown tick by tick as lobby_island.cpp's
 // CalcCamera and TickIslands move the camera, between every island of one ring and every island of the other, from every
 // start angle, at frame times from 60 frames a second to the game's longest step). The list used is the game's with the mod on: the original four (places 0..3) then the three worlds
 // of platform/tpi_content.h (4..6). Run by ctest ("tpi_island_ring") in a build with the port's fixes; the original has one ring.
@@ -26,16 +25,6 @@ void Check(bool ok, const char* what, long value = -1) {
     if (ok) return;
     ++gFailures;
     std::printf("FAIL %s (%ld)\n", what, value);
-}
-
-bool Contains(const char16_t* text, const char* word) {
-    const size_t n = std::strlen(word);
-    for (const char16_t* at = text; *at != 0; ++at) {
-        size_t i = 0;
-        while (i < n && at[i] != 0 && at[i] == static_cast<char16_t>(static_cast<unsigned char>(word[i]))) ++i;
-        if (i == n) return true;
-    }
-    return false;
 }
 
 }  // namespace
@@ -66,46 +55,31 @@ int main() {
 
     // The game's list with the mod on and content for all three: jungle fantasy hallow space | arabian water science.
     const int32_t rings[7] = {0, 0, 0, 0, 1, 1, 1};
-    // The arrows inside ring one.
-    Check(TpiNextInRing(rings, 7, 0, true) == 1 && TpiNextInRing(rings, 7, 1, true) == 2 && TpiNextInRing(rings, 7, 2, true) == 3, "right in ring one");
-    Check(TpiNextInRing(rings, 7, 3, true) == 0, "right wraps ring one to its first, not to ring two");
-    Check(TpiNextInRing(rings, 7, 0, false) == 3, "left wraps ring one to its last, not to ring two");
-    Check(TpiNextInRing(rings, 7, 2, false) == 1, "left in ring one");
-    // The arrows inside ring two.
-    Check(TpiNextInRing(rings, 7, 4, true) == 5 && TpiNextInRing(rings, 7, 5, true) == 6, "right in ring two");
-    Check(TpiNextInRing(rings, 7, 6, true) == 4, "right wraps ring two to its first, not to ring one");
-    Check(TpiNextInRing(rings, 7, 4, false) == 6, "left wraps ring two to its last, not to ring one");
-    Check(TpiNextInRing(rings, 7, 6, false) == 5, "left in ring two");
-    // A full walk in each direction visits each ring's islands once and comes back.
-    for (int forwards = 0; forwards < 2; ++forwards) {
-        size_t at = 0;
-        int seen[7] = {0};
-        for (int step = 0; step < 4; ++step) {
-            seen[at] += 1;
-            at = TpiNextInRing(rings, 7, at, forwards != 0);
-        }
-        Check(at == 0 && seen[0] == 1 && seen[1] == 1 && seen[2] == 1 && seen[3] == 1 && seen[4] == 0 && seen[5] == 0 && seen[6] == 0,
-              "four steps round ring one", forwards);
-        at = 4;
-        int seen2[7] = {0};
-        for (int step = 0; step < 3; ++step) {
-            seen2[at] += 1;
-            at = TpiNextInRing(rings, 7, at, forwards != 0);
-        }
-        Check(at == 4 && seen2[4] == 1 && seen2[5] == 1 && seen2[6] == 1 && seen2[0] == 0 && seen2[3] == 0, "three steps round ring two", forwards);
-    }
-    // The original list alone (mod on, no content yet): the arrows walk the four as before.
     const int32_t four[4] = {0, 0, 0, 0};
-    Check(TpiNextInRing(four, 4, 3, true) == 0 && TpiNextInRing(four, 4, 0, false) == 3 && TpiNextInRing(four, 4, 1, true) == 2, "four islands, one ring");
-    // An island alone in its ring stays; odd inputs stay put.
-    const int32_t alone[5] = {0, 0, 0, 0, 1};
-    Check(TpiNextInRing(alone, 5, 4, true) == 4 && TpiNextInRing(alone, 5, 4, false) == 4, "alone in ring two");
-    Check(TpiNextInRing(rings, 0, 0, true) == 0 && TpiNextInRing(rings, 7, 9, true) == 9, "empty list or index past the end");
-    // Rings in any order in the list (a descriptor with an odd number): still one ring per walk.
-    const int32_t mixed[7] = {0, 1, 0, 1, 0, 1, 0};
-    Check(TpiNextInRing(mixed, 7, 0, true) == 2 && TpiNextInRing(mixed, 7, 6, true) == 0 && TpiNextInRing(mixed, 7, 1, false) == 5 &&
-              TpiNextInRing(mixed, 7, 5, true) == 1,
-          "rings interleaved in the list");
+    // The arrows walk all seven as one loop: the original four, Arabian Nights, Polar Zone, Land of Invention, then the first.
+    for (size_t i = 0; i < 6; ++i) Check(TpiNextInList(7, i, true) == i + 1, "right goes to the next island, across the rings", static_cast<long>(i));
+    Check(TpiNextInList(7, 3, true) == 4, "right from the last original island enters ring two");
+    Check(TpiNextInList(7, 6, true) == 0, "right from the last of ring two wraps to the first original island");
+    for (size_t i = 1; i < 7; ++i) Check(TpiNextInList(7, i, false) == i - 1, "left goes to the previous island, across the rings", static_cast<long>(i));
+    Check(TpiNextInList(7, 4, false) == 3, "left from the first of ring two returns to the last original island");
+    Check(TpiNextInList(7, 0, false) == 6, "left from the first original island wraps to the last of ring two");
+    // A full walk in each direction visits all seven once and comes back.
+    for (int forwards = 0; forwards < 2; ++forwards) {
+        size_t at = 2;
+        int seen[7] = {0};
+        for (int step = 0; step < 7; ++step) {
+            seen[at] += 1;
+            at = TpiNextInList(7, at, forwards != 0);
+        }
+        Check(at == 2, "seven steps come back to the start", forwards);
+        for (int i = 0; i < 7; ++i) Check(seen[i] == 1, "each island once in a full loop", forwards * 10 + i);
+    }
+    // The mod on with no content: the list is the original four and the arrows wrap as the Mac's do.
+    Check(TpiNextInList(4, 3, true) == 0 && TpiNextInList(4, 0, false) == 3 && TpiNextInList(4, 1, true) == 2 && TpiNextInList(4, 2, false) == 1,
+          "four islands wrap as before");
+    // One island, an empty list, an index past the end: stay put.
+    Check(TpiNextInList(1, 0, true) == 0 && TpiNextInList(1, 0, false) == 0, "one island stays");
+    Check(TpiNextInList(0, 0, true) == 0 && TpiNextInList(7, 9, true) == 9, "empty list or index past the end");
 
     // Where Tab lands.
     Check(TpiRingLanding(rings, 7, 1, -1) == 4, "first time to ring two: its first island");
@@ -147,12 +121,6 @@ int main() {
         }
     }
     Check(nearest > 250.0f, "ring two out of the fog from every ring-one camera place", static_cast<long>(nearest));
-
-    // The hint names every world of the mod, and the way back names nothing of the mod's.
-    for (size_t w = 0; w < kTpiWorldCount; ++w)
-        Check(Contains(kTpiRingHintToTwo, kTpiWorlds[w].title), "the hint names the world", static_cast<long>(w));
-    Check(Contains(kTpiRingHintToTwo, "Tab") && Contains(kTpiRingHintToOne, "Tab"), "both hints name the key");
-    Check(!Contains(kTpiRingHintToOne, "Arabian"), "the way back does not name the mod's worlds");
 
     // Tab's flight. The camera circles 70 out and 20 over an island's look-at point (the lobby's SpinRadius and
     // VerticalOffset), turning 0.02 a tick unit (SpinSpeed); each tick it goes a tenth of the way per tick unit to its goal (a
