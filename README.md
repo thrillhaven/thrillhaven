@@ -116,7 +116,7 @@ Settings:
 | Draw distance (under Graphics) | Farther | How far rides and camcorder walks draw. Original is the original game's distance, Farther half as far again, Whole world the whole park and land with fog only at the edge. |
 | Frame rate limit | Display | Display (a frame each refresh of your screen), Max (no limit, vsync off, may tear), or 90, 60, 45, 40 or 30 frames a second. A limit above your screen's refresh rate is held to the refresh rate. launcher.ini: `frame_rate_limit` (`display`, `maximum` or a number of 30 or more). |
 | Show frame rate | Off | A small counter of the frames shown a second in the top left corner, also written to the log. launcher.ini: `show_frame_rate=1`. |
-| Smooth motion | Off | Greyed for now, nothing reads it yet. launcher.ini: `smooth_motion`. |
+| Smooth motion | Off | Experimental. Guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. Drawing only: the game's pace and outcomes are the same. launcher.ini: `smooth_motion=1`; the environment's `TPW_SMOOTH_MOTION=1` or `0` overrides it. |
 | Check for updates | On | See Updates. |
 | Online server | Empty | Automatic, or type an address. |
 

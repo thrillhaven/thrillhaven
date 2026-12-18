@@ -230,7 +230,7 @@ inline constexpr size_t kOnlineServerMax = 253;
 // "display" is Display rate (a frame each refresh of the monitor, as the original drew with no limit of its own);
 // "maximum" is no limit and no vsync; else the most frames a second the game draws (gfx::gFrameLimit). The row lists
 // Display rate, Maximum, 90, 60, 45, 40 and 30. "show_frame_rate" ("1": a small counter over the picture) and
-// "smooth_motion" ("1", shown but greyed, nothing reads it yet) are the rows below it.
+// "smooth_motion" ("1": the guests' turn step counted from one tick earlier, include/PortSmoothMotion.h) are the rows below it.
 inline constexpr const char* kFrameRateKey = tpw::framerate::kLimitKey;
 inline constexpr const char* kShowFrameRateKey = tpw::framerate::kShowKey;
 inline constexpr const char* kSmoothMotionKey = tpw::framerate::kSmoothKey;
@@ -762,7 +762,7 @@ private:
     std::vector<int> samChoices_;   // the Graphics section: for each of SamOptions(), 0 the detail level's own, else 1 + its choice
     int frameRate_ = 0;             // the Settings box's "Frame rate limit": the shown choice (framerate::ChoiceIndex)
     bool showFrameRate_ = false;    // "Show frame rate"
-    bool smoothMotion_ = false;     // "Smooth motion": kept and shown, greyed until there is interpolation to turn on
+    bool smoothMotion_ = false;     // "Smooth motion": experimental, off by default (include/PortSmoothMotion.h)
     bool checkUpdates_ = true;      // the Settings box's "Check for updates", as launcher.ini keeps it (on when absent)
     std::vector<assets::LanguageStatus> languages_;   // the data folder's languages (RefreshLanguages)
     int languageOpen_ = -1;         // the edition whose Language list is open (0 US, 1 European), -1 none

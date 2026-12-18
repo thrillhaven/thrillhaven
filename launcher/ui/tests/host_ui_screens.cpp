@@ -4201,8 +4201,11 @@ void CheckFrameRateSettings(SDL_Renderer* renderer) {
     click(ui.ShowFrameRateRect());
     CheckEq(b.Setting(kShowFrameRateKey), "0", "frame rate: the counter is kept off");
     click(ui.SmoothMotionRect());
-    Check(!ui.SmoothMotion(), "frame rate: Smooth motion is greyed, a click changes nothing");
-    CheckEq(b.Setting(kSmoothMotionKey), "", "frame rate: Smooth motion writes nothing while greyed");
+    Check(ui.SmoothMotion(), "frame rate: Smooth motion turns on");
+    CheckEq(b.Setting(kSmoothMotionKey), "1", "frame rate: Smooth motion is kept on");
+    click(ui.SmoothMotionRect());
+    Check(!ui.SmoothMotion(), "frame rate: Smooth motion turns off again");
+    CheckEq(b.Setting(kSmoothMotionKey), "0", "frame rate: Smooth motion is kept off");
 
     b.settings[kFrameRateKey] = "240";
     b.settings[kSmoothMotionKey] = "1";

@@ -2196,7 +2196,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
         }
         y += rowH + kFrameRateListExtra;
     }
-    {   // Show frame rate (kShowFrameRateKey) and Smooth motion (kSmoothMotionKey, greyed: nothing reads it yet)
+    {   // Show frame rate (kShowFrameRateKey) and Smooth motion (kSmoothMotionKey, gPortSmoothMotion, launcher/main.cpp)
         struct SwitchRow {
             const char* id;
             const char* title;
@@ -2210,8 +2210,8 @@ void LauncherUi::DrawSettings(const Rect& w) {
             {"show-frame-rate", "Show frame rate", "A small counter in the corner of the picture", kShowFrameRateKey,
              &showFrameRate_, &showFrameRateRect_, true},
             {"smooth-motion", "Smooth motion",
-             "Draws extra frames between game updates. Not available yet.",
-             kSmoothMotionKey, &smoothMotion_, &smoothMotionRect_, false},
+             "Experimental: guests walk without the small stop after each step",
+             kSmoothMotionKey, &smoothMotion_, &smoothMotionRect_, true},
         };
         for (const SwitchRow& r : rows) {
             Rect row{in.x, y, in.w, rowH - 6};

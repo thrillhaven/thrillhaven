@@ -51,6 +51,7 @@
 #include "TPCamera.h"
 // TPW_PORT_FIX freecam GAMESYSTEM_Tick | Mac: the ear is at the eye only in first person | Port: also while the Free camera flies (PortFreeHearsFromEye) | Why: sound heard from the eye in fly mode, as SPEC asks
 #include "PortFreeCamera.h"   // PortFreeHearsFromEye (freecam, GAMESYSTEM_Tick)
+#include "PortSmoothMotion.h"   // gPortSmoothMotion, PortSmoothTurnStep (smooth, GAMESYSTEM_Tick)
 #include "TPCoaster.h"
 #include "TPConfig.h"
 #include "TPDialog.h"
@@ -690,7 +691,9 @@ uint32_t GAMESYSTEM_Tick() {
             RSSE_RenderTick();
             gGameWorld->UpdateBumperCarsInEngine(static_cast<float>(gTickNow - gTickTime) / 31.0f);
             FLY_Draw(static_cast<float>(gTickNow - gLastFlyTime) / 62.0f);
-            gGameWorld->UpdateThingsInEngine(static_cast<float>(gTickNow - gLastTurnTime) / 248.0f);
+            // TPW_PORT_FIX smooth GAMESYSTEM_Tick | Mac: the guests' and staff's turn step is (gTickNow - gLastTurnTime) / 248, below 0 for a frame or two after each turn | Port: with gPortSmoothMotion (the launcher's "Smooth motion", off by default) counted from one tick before the turn's label (tpw::PortSmoothTurnStep, include/PortSmoothMotion.h); off, the original's line, unchanged | Why: at 60 and 90 frames a second the guests held still after every turn, then jumped (spike M1); drawing only
+            gGameWorld->UpdateThingsInEngine(gPortSmoothMotion ? tpw::PortSmoothTurnStep(gTickNow, gLastTurnTime)
+                                                               : static_cast<float>(gTickNow - gLastTurnTime) / 248.0f);
             CoasterUserInputTick();
             CoasterTickPreRender();
             AnimateRides(2);

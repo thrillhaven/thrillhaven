@@ -42,6 +42,7 @@
 #include "TPMain.h"
 #include "port_wasd.h"
 #include "PortLightningFlash.h"
+#include "PortSmoothMotion.h"
 #include "tpw_probe.h"
 #include "ResolutionBalance.h"
 #include "OptionsBalance.h"
@@ -1535,7 +1536,15 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
                      tpw::framerate::kLimitKey, value.c_str());
         tpw::gfx::gShowFrameRate = tpw::framerate::ParseSwitch(backend.Setting(tpw::framerate::kShowKey));
         if (tpw::gfx::gShowFrameRate) tpw::Log("frame rate counter: on (the launcher's Settings)");
-        // Smooth motion is stored for the Settings box but nothing reads it yet: there is no interpolation to turn on.
+        // Smooth motion (gPortSmoothMotion, include/PortSmoothMotion.h): off, the original's turn step for the guests. The
+        // environment's TPW_SMOOTH_MOTION (1 or 0) wins over the Settings box, for a test run without touching launcher.ini.
+        gPortSmoothMotion = tpw::framerate::ParseSwitch(backend.Setting(tpw::framerate::kSmoothKey));
+        if (const char* env = std::getenv("TPW_SMOOTH_MOTION"); env != nullptr && env[0] != '\0') {
+            gPortSmoothMotion = std::string(env) == "1";
+            tpw::Log("smooth motion: %s (TPW_SMOOTH_MOTION)", gPortSmoothMotion ? "on" : "off");
+        } else if (gPortSmoothMotion) {
+            tpw::Log("smooth motion: on (the launcher's Settings)");
+        }
     }
     if (choice.skipIntro) {
         config.movies = false;
