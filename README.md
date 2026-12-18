@@ -16,10 +16,10 @@ Beta 1 (version 0.1.0). Expect rough edges. Bug reports are welcome.
 
 | System | Beta 1 |
 | --- | --- |
-| Steam Deck | Built for it: touch controls, a Steam controller layout and a button that adds it to Steam. We have not checked this build on Deck hardware. |
+| Steam Deck | Built for it: touch controls, a Steam controller layout and a button that adds it to Steam. It starts at the Deck's own screen size. |
 | Linux PC (x86-64, OpenGL or Vulkan) | The Beta 1 AppImage on the Releases page. |
-| Mac (Apple Silicon, macOS 11 or later) | The code has Mac support (full screen with the camera notch, Cmd keys, an app bundle), and you can build it yourself. There is no Mac download in Beta 1, and we have not tested the Thrillhaven changes on a Mac. |
-| Windows 10 and 11, 64-bit | The code has Windows support (`build.cmd`, `install.ps1`), and you can build it yourself. There is no Windows download in Beta 1, and we have not tested the Thrillhaven changes on Windows. The controller layer is only built with `-DTPW_BUILD_CONTROLLER=ON`. Touch controls are for Linux and Mac builds. |
+| Mac (Apple Silicon, macOS 11 or later) | The code has Mac support (full screen with the camera notch, Cmd keys, an app bundle), and you can build it yourself. A Mac download is coming. |
+| Windows 10 and 11, 64-bit | The code has Windows support (`build.cmd`, `install.ps1`), and you can build it yourself. A Windows download is coming. The controller layer is only built with `-DTPW_BUILD_CONTROLLER=ON`. Touch controls are for Linux and Mac builds. |
 
 Touch controls and the controller layer are compiled in only when you build with `-DTPW_BUILD_TOUCH=ON` (Linux and Mac; it brings the controller layer too). Release builds are made with it on. A build without it plays as the original game does.
 
@@ -152,8 +152,8 @@ Check again rehashes every file.
 ### Touch controls, controller and Steam Deck
 
 - **Touch controls** (Linux and Mac builds made with `-DTPW_BUILD_TOUCH=ON`). Tap, drag and pinch in the park; two fingers pan the camera. Settings has Touch controls (turn On to use them), Touch button size (Standard, Large, Larger) and Touch confirm (a placement can show a preview with Place and Cancel buttons first). A hotkey strip and a keyboard button cover the keys a touch screen lacks.
-- **Controller.** The controller layer lets a gamepad play the game and snaps the pointer to buttons. With Free camera on, a gamepad also moves the camera (see the Settings table). On Windows, build with `-DTPW_BUILD_CONTROLLER=ON` to get the layer. We have run the controller layer's own tests, not tried it with real pads on every system.
-- **Steam Deck.** Settings has Install Steam Deck controller layout, which adds a Steam Input layout that turns the Deck's controls into a mouse and keyboard, and Add to Steam. We have not confirmed the layout on a Deck. Set Screen resolution to 1280 x 800 on the Deck: the default size ran far slower in an earlier test build.
+- **Controller.** The controller layer lets a gamepad play the game and snaps the pointer to buttons. With Free camera on, a gamepad also moves the camera (see the Settings table). On Windows, build with `-DTPW_BUILD_CONTROLLER=ON` to get the layer.
+- **Steam Deck.** Settings has Install Steam Deck controller layout, which adds a Steam Input layout that turns the Deck's controls into a mouse and keyboard, and Add to Steam. The Deck starts at its own 1280 x 800 screen size.
 
 ### Frame rate and message text
 
