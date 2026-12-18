@@ -322,8 +322,27 @@ void SendStripKey(const KeyBinding& binding) {
     CKeyTable* table = binding.table == KeyTable::System ? gKeyTable : binding.table == KeyTable::Game ? gKeyTableGame
                        : binding.table == KeyTable::Shortcuts ? gKeyTableShortcuts : nullptr;
     if (table == nullptr) return;
-    table->KeyDown(binding.key, binding.modifiers);
-    table->KeyUp(binding.key, binding.modifiers);
+    TPW_TOUCH_LOG("inject key table=%s code=%d down (table enabled=%d, entry found=%d)", table->mName, binding.key,
+                  table->mEnabled, table->Search(binding.key, binding.modifiers) >= 0 ? 1 : 0);
+    const int32_t down = table->KeyDown(binding.key, binding.modifiers);
+    const int32_t up = table->KeyUp(binding.key, binding.modifiers);
+    TPW_TOUCH_LOG("inject key table=%s code=%d up (action answers: down %d, up %d)", table->mName, binding.key, down, up);
+}
+
+// TPW_TOUCH_LOG's picture of the game at a tap: whether its UI takes pointer input, who has the pointer and the keys.
+std::string LogGameState() {
+    char text[320];
+    std::snprintf(text, sizeof text,
+                  "ui_active=%d pointer_out=%d park=%d mouse_mode=%d tool_armed=%d pointer_in=%s capture=%s key_window=%s "
+                  "tables(game=%d shortcuts=%d system=%d) sdl_key_focus=%d",
+                  static_cast<int>(gUIActive), gUIPointerOut ? 1 : 0, InPark() ? 1 : 0, gMouseMode != nullptr ? gMouseMode->GetMode() : -1,
+                  ToolArmed() ? 1 : 0, gUIPointerIn == nullptr ? "none" : (gUIPointerIn == gGameWindow ? "park" : "panel"),
+                  gUICaptureDevice == nullptr ? "none" : (gUICaptureDevice == gGameWindow ? "park" : "panel"),
+                  gUIKeyboardWindow == nullptr ? "none" : (gUIKeyboardWindow == gGameWindow ? "park" : "panel"),
+                  gKeyTableGame != nullptr ? gKeyTableGame->mEnabled : -1,
+                  gKeyTableShortcuts != nullptr ? gKeyTableShortcuts->mEnabled : -1, gKeyTable != nullptr ? gKeyTable->mEnabled : -1,
+                  SDL_GetKeyboardFocus() != nullptr ? 1 : 0);
+    return text;
 }
 
 // The on-screen keyboard (SDL text input; the Steam keyboard on a Deck): for a text field the game is editing, or when the
@@ -356,6 +375,7 @@ void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen) {
 }
 
 void UseGameWindowTargets() {
+    gLogState = &LogGameState;
     gTapSnap = &SnapTap;
     gToolArmed = &ToolArmed;
     gPointIsPark = &PointIsPark;

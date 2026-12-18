@@ -1,16 +1,85 @@
 #include "touch_input.h"
 #include "mobile_hooks.h"
 #include "overlay.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 
 namespace tpw::touch {
 
 namespace {
+bool LogRequested() {
+    const char* value = std::getenv("TPW_TOUCH_LOG");
+    return value != nullptr && value[0] != '\0' && !(value[0] == '0' && value[1] == '\0');
+}
+
+// A window point as the game's pixel, the way a click is placed.
+void GamePoint(float x, float y, int& gameX, int& gameY) {
+    double mapX = x, mapY = y;
+    tpw::MouseToGame(x, y, mapX, mapY);
+    gameX = static_cast<int>(mapX);
+    gameY = static_cast<int>(mapY);
+}
+
+const char* EventName(Uint32 type) {
+    switch (type) {
+    case SDL_EVENT_FINGER_DOWN: return "finger-down";
+    case SDL_EVENT_FINGER_MOTION: return "finger-move";
+    case SDL_EVENT_FINGER_UP: return "finger-up";
+    case SDL_EVENT_FINGER_CANCELED: return "finger-cancel";
+    case SDL_EVENT_MOUSE_MOTION: return "mouse-move";
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: return "mouse-down";
+    case SDL_EVENT_MOUSE_BUTTON_UP: return "mouse-up";
+    case SDL_EVENT_MOUSE_WHEEL: return "mouse-wheel";
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE: return "pointer-leave";
+    default: return "event";
+    }
+}
+
 constexpr float kPanGain = 0.5f;
 constexpr float kDoubleTapReach = 24.0f;   // a double tap this near the preview places it (the recogniser's own reach)
 } // namespace
+
+bool gLogOn = LogRequested();
+std::function<std::string()> gLogState;
+std::function<void(const std::string&)> gLogSink;
+
+void LogTouch(const char* format, ...) {
+    char line[320];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    char full[360];
+    std::snprintf(full, sizeof full, "touch [pass %d]: %s", static_cast<int>(tpw::CurrentPass()), line);
+    if (gLogSink) gLogSink(full);
+    else tpw::Log("%s", full);
+}
+
+const char* ActionName(ActionType type) {
+    switch (type) {
+    case ActionType::Tap: return "Tap";
+    case ActionType::DoubleTap: return "DoubleTap";
+    case ActionType::LongPress: return "LongPress";
+    case ActionType::DragBegin: return "DragBegin";
+    case ActionType::DragMove: return "DragMove";
+    case ActionType::DragEnd: return "DragEnd";
+    case ActionType::HoldDragBegin: return "HoldDragBegin";
+    case ActionType::HoldDragMove: return "HoldDragMove";
+    case ActionType::HoldDragEnd: return "HoldDragEnd";
+    case ActionType::TwoFingerPan: return "TwoFingerPan";
+    case ActionType::PinchStep: return "PinchStep";
+    case ActionType::Twist: return "Twist";
+    case ActionType::TwoFingerTap: return "TwoFingerTap";
+    case ActionType::TwoFingerHoldDrag: return "TwoFingerHoldDrag";
+    case ActionType::GestureCancelled: return "GestureCancelled";
+    }
+    return "?";
+}
 
 bool gEnabled = false;
 std::function<bool(float& x, float& y)> gTapSnap;
@@ -30,17 +99,42 @@ bool ConfigureGameTouch(bool enabled) {
 bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
-        if (event.motion.which == SDL_TOUCH_MOUSEID) return true;
+        if (event.motion.which == SDL_TOUCH_MOUSEID) {
+            TPW_TOUCH_LOG("mouse-move from SDL's own touch synthesis dropped");
+            return true;
+        }
+        // A real mouse move that moves nothing is SDL's own sync (a pointer entering the window, a warp, a driver repeating its
+        // last place), not a person at a mouse. While a finger owns the pointer it must neither drop the click the finger made
+        // nor pull the game's pointer to the mouse's place: the finger's press would then land under the wrong control.
+        if (event.motion.xrel == 0.0f && event.motion.yrel == 0.0f && TouchOwnsPointer()) {
+            TPW_TOUCH_LOG("real mouse-move id=%u at (%.1f,%.1f) moved nothing: ignored while a finger has the pointer",
+                          static_cast<unsigned>(event.motion.which), event.motion.x, event.motion.y);
+            return true;
+        }
+        TPW_TOUCH_LOG("real mouse-move id=%u at (%.1f,%.1f) rel=(%.1f,%.1f) cancels touch (contacts=%d queued=%zu)",
+                      static_cast<unsigned>(event.motion.which), event.motion.x, event.motion.y, event.motion.xrel,
+                      event.motion.yrel, gesture_.ContactCount(), pending_.size());
         Cancel(dispatch);
         return false;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (event.button.which == SDL_TOUCH_MOUSEID) return true;
+        if (event.button.which == SDL_TOUCH_MOUSEID) {
+            TPW_TOUCH_LOG("mouse-down from SDL's own touch synthesis dropped");
+            return true;
+        }
+        TPW_TOUCH_LOG("real mouse-down id=%u button=%d cancels touch (contacts=%d queued=%zu)",
+                      static_cast<unsigned>(event.button.which), event.button.button, gesture_.ContactCount(), pending_.size());
         Cancel(dispatch);
         return false;
     case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event.button.which == SDL_TOUCH_MOUSEID) TPW_TOUCH_LOG("mouse-up from SDL's own touch synthesis dropped");
         return event.button.which == SDL_TOUCH_MOUSEID;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (event.wheel.which == SDL_TOUCH_MOUSEID) return true;
+        if (event.wheel.which == SDL_TOUCH_MOUSEID) {
+            TPW_TOUCH_LOG("mouse-wheel from SDL's own touch synthesis dropped");
+            return true;
+        }
+        TPW_TOUCH_LOG("real mouse-wheel id=%u cancels touch (contacts=%d queued=%zu)",
+                      static_cast<unsigned>(event.wheel.which), gesture_.ContactCount(), pending_.size());
         Cancel(dispatch);
         return false;
     case SDL_EVENT_FINGER_DOWN:
@@ -48,23 +142,48 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     case SDL_EVENT_FINGER_UP:
     case SDL_EVENT_FINGER_CANCELED:
         break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        // Not touch's: the game gets them as ever. Logged, since a pointer or focus change between a finger's move and press is what
+        // would send the press to no window.
+        TPW_TOUCH_LOG("window event %s (contacts=%d queued=%zu)",
+                      event.type == SDL_EVENT_WINDOW_MOUSE_ENTER ? "pointer-enter" : event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE ? "pointer-leave"
+                      : event.type == SDL_EVENT_WINDOW_FOCUS_GAINED ? "focus-gained" : "focus-lost",
+                      gesture_.ContactCount(), pending_.size());
+        return false;
     default:
         return false;
     }
 
     const SDL_TouchFingerEvent& finger = event.tfinger;
-    if (finger.touchID == SDL_MOUSE_TOUCHID) return true;
+    if (finger.touchID == SDL_MOUSE_TOUCHID) {
+        TPW_TOUCH_LOG("%s from SDL's mouse-as-touch device dropped", EventName(event.type));
+        return true;
+    }
     UpdateTool();   // the game's tool as it is now, before this finger is read
-    if (gesture_.ContactCount() == 0 && event.type != SDL_EVENT_FINGER_DOWN) return true;
+    if (gesture_.ContactCount() == 0 && event.type != SDL_EVENT_FINGER_DOWN) {
+        TPW_TOUCH_LOG("%s id=%lld ignored: no contact is down", EventName(event.type), static_cast<long long>(finger.fingerID));
+        return true;
+    }
     if (gesture_.ContactCount() != 0 && (finger.touchID != device_ ||
-        (finger.windowID != 0 && finger.windowID != window_))) return true;
+        (finger.windowID != 0 && finger.windowID != window_))) {
+        TPW_TOUCH_LOG("%s id=%lld ignored: another device or window than the contact's", EventName(event.type),
+                      static_cast<long long>(finger.fingerID));
+        return true;
+    }
 
     // SDL's mouse path expects window points, including on a high-density display.
     // The common mouse dispatcher then applies the game's fit and letterbox.
     const SDL_WindowID id = finger.windowID != 0 ? finger.windowID : window_;
     SDL_Window* window = SDL_GetWindowFromID(id);
     int width = 0, height = 0;
-    if (window == nullptr || !SDL_GetWindowSize(window, &width, &height) || width <= 0 || height <= 0) return true;
+    if (window == nullptr || !SDL_GetWindowSize(window, &width, &height) || width <= 0 || height <= 0) {
+        TPW_TOUCH_LOG("%s id=%lld ignored: window %u has no size", EventName(event.type), static_cast<long long>(finger.fingerID),
+                      static_cast<unsigned>(id));
+        return true;
+    }
     window_ = id;
     device_ = finger.touchID;
     width_ = static_cast<float>(width);
@@ -79,6 +198,13 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     else if (event.type != SDL_EVENT_FINGER_MOTION) pressedOverlay_ = 0;
     Overlay().pressedStrip = pressedOverlay_ >= 1 && pressedOverlay_ <= kStripButtonCount ? pressedOverlay_ - 1 : -1;
     Overlay().hintOkPressed = pressedOverlay_ == 100;
+    if (gLogOn && (event.type != SDL_EVENT_FINGER_MOTION || before != 0)) {
+        int gameX = 0, gameY = 0;
+        GamePoint(x, y, gameX, gameY);
+        TPW_TOUCH_LOG("%s id=%lld norm=(%.3f,%.3f) window=(%.1f,%.1f) of %dx%d game=(%d,%d) contacts=%d chip=%d overlay=%d t=%llu",
+                      EventName(event.type), static_cast<long long>(finger.fingerID), finger.x, finger.y, x, y, width, height,
+                      gameX, gameY, before, pressedChip_, pressedOverlay_, static_cast<unsigned long long>(time_));
+    }
     switch (event.type) {
     case SDL_EVENT_FINGER_DOWN: gesture_.OnFingerDown(finger.fingerID, x, y, time_); break;
     case SDL_EVENT_FINGER_MOTION: gesture_.OnFingerMove(finger.fingerID, x, y, time_); break;
@@ -128,6 +254,11 @@ void TouchInput::Poll(const Dispatch& dispatch) {
                                      std::clamp(-panY * kPanGain / seconds, -1.0f, 1.0f));
 }
 
+// A finger is down, a click it made is still queued, or the game still has the pointer where a finger put it.
+bool TouchInput::TouchOwnsPointer() const {
+    return gesture_.ContactCount() != 0 || !pending_.empty() || deliveredPointer_ || previewHeld_ || held_ != 0;
+}
+
 void TouchInput::Cancel(const Dispatch& dispatch) {
     pending_.clear();
     if (held_ != 0) {
@@ -151,6 +282,27 @@ void TouchInput::Cancel(const Dispatch& dispatch) {
 }
 
 void TouchInput::Deliver(const SDL_Event& event, const Dispatch& dispatch) {
+    if (gLogOn) {
+        int gameX = 0, gameY = 0;
+        switch (event.type) {
+        case SDL_EVENT_MOUSE_MOTION:
+            GamePoint(event.motion.x, event.motion.y, gameX, gameY);
+            TPW_TOUCH_LOG("inject mouse-move window=(%.1f,%.1f) game=(%d,%d)", event.motion.x, event.motion.y, gameX, gameY);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            GamePoint(event.button.x, event.button.y, gameX, gameY);
+            TPW_TOUCH_LOG("inject %s button=%d window=(%.1f,%.1f) game=(%d,%d)", EventName(event.type), event.button.button,
+                          event.button.x, event.button.y, gameX, gameY);
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            TPW_TOUCH_LOG("inject mouse-wheel step=%d at window=(%.1f,%.1f)", static_cast<int>(event.wheel.integer_y),
+                          event.wheel.mouse_x, event.wheel.mouse_y);
+            break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE: TPW_TOUCH_LOG("inject pointer-leave"); break;
+        default: break;
+        }
+    }
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
         deliveredX_ = event.motion.x;
@@ -200,6 +352,13 @@ void TouchInput::Leave() {
 void TouchInput::Drain(const Dispatch& dispatch) {
     Action action;
     while (gesture_.PopAction(action)) {
+        if (gLogOn && action.type != ActionType::DragMove && action.type != ActionType::HoldDragMove) {
+            int gameX = 0, gameY = 0;
+            GamePoint(action.x, action.y, gameX, gameY);
+            TPW_TOUCH_LOG("action %s window=(%.1f,%.1f) game=(%d,%d) chip=%d overlay=%d tool=%d", ActionName(action.type),
+                          action.x, action.y, gameX, gameY, ChipAt(action.x, action.y), OverlayAt(action.x, action.y),
+                          toolArmed_ ? 1 : 0);
+        }
         switch (action.type) {
         case ActionType::Tap:
         case ActionType::DoubleTap:
@@ -357,7 +516,10 @@ bool TouchInput::HandleOverlayTap(float x, float y) {
     }
     if (button == StripButton::Cancel) EndPreview();   // the placement preview goes with the key
     const KeyBinding binding = BindingFor(button);
-    if (gStripKey && keyFilter_.Accept(binding, static_cast<std::uint32_t>(time_))) gStripKey(binding);
+    const bool accepted = gStripKey && keyFilter_.Accept(binding, static_cast<std::uint32_t>(time_));
+    TPW_TOUCH_LOG("strip button %d: key table=%d code=%d %s", hit - 1, static_cast<int>(binding.table), binding.key,
+                  accepted ? "sent" : (gStripKey ? "dropped as a repeat" : "dropped: no key sink"));
+    if (accepted) gStripKey(binding);
     return true;
 }
 
@@ -396,8 +558,10 @@ void TouchInput::HandleSingleTap(const Action& action, bool doubleTap) {
     }
     lastTapWasChip_ = false;
     float x = action.x, y = action.y;
+    if (gLogOn && gLogState) TPW_TOUCH_LOG("tap state: %s", gLogState().c_str());
     if (const int chip = ChipAt(x, y)) {
         lastTapWasChip_ = true;
+        TPW_TOUCH_LOG("tap is the %s chip", chip == 1 ? "Place" : "Cancel");
         if (chip == 1) ClickAt(previewX_, previewY_);        // Place
         else RightClickAt(previewX_, previewY_);              // Cancel: the game's own right click
         return;
@@ -406,6 +570,7 @@ void TouchInput::HandleSingleTap(const Action& action, bool doubleTap) {
     // With a placement or paint tool armed, a tap on the park previews; a tap on one of the game's panels is a click as ever.
     const bool onPark = !gPointIsPark || gPointIsPark(x, y);
     if (toolArmed_ && onPark) {
+        TPW_TOUCH_LOG("tap previews: a tool is armed and the point is the park (no click is sent)");
         const bool nearPreview = previewHeld_ && std::hypot(x - previewX_, y - previewY_) <= kDoubleTapReach;
         if (doubleTap && nearPreview && gConfirmStyle != ConfirmStyle::Chips) {
             ClickAt(previewX_, previewY_);   // the double tap places what the first tap previewed
@@ -414,7 +579,8 @@ void TouchInput::HandleSingleTap(const Action& action, bool doubleTap) {
         Preview(x, y);
         return;
     }
-    if (gTapSnap) gTapSnap(x, y);
+    if (gTapSnap && gTapSnap(x, y)) TPW_TOUCH_LOG("tap snapped to the control beside it: window=(%.1f,%.1f)", x, y);
+    TPW_TOUCH_LOG("tap is a click at window=(%.1f,%.1f)%s", x, y, onPark ? " (park)" : " (a panel)");
     ClickAt(x, y);
 }
 
