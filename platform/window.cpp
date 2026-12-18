@@ -242,6 +242,14 @@ void MouseToGame(double x, double y, double& gameX, double& gameY) {
     gameY = fit::ClampToGame(gameY, gFit.gameHigh);
 }
 
+// The other way (touch hit slop and the target checker, launcher/touch_ui_targets.cpp): a game pixel as a window point.
+void GameToMouse(double gameX, double gameY, double& x, double& y) {
+    x = gameX;
+    y = gameY;
+    if (!gWindowMade || !gFit.wanted) return;
+    fit::GameToWindow(LetterboxInPoints(), gFit.gameWide, gFit.gameHigh, gameX, gameY, x, y);
+}
+
 bool CursorPlacement(CursorPlace& place) {
     if (!gWindowMade) return false;
     float mouseX = 0.0f, mouseY = 0.0f;

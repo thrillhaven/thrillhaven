@@ -10,6 +10,8 @@ constexpr float kPanGain = 0.5f;
 } // namespace
 
 bool gEnabled = false;
+std::function<bool(float& x, float& y)> gTapSnap;
+std::function<void()> gEachPass;
 
 bool ConfigureGameTouch(bool enabled) {
     gEnabled = enabled;
@@ -73,6 +75,7 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
 }
 
 void TouchInput::Poll(const Dispatch& dispatch) {
+    if (gEachPass) gEachPass();
     time_ = std::max(time_, SDL_GetTicks());
     gesture_.Poll(time_);
     Drain(dispatch);
@@ -177,7 +180,9 @@ void TouchInput::Drain(const Dispatch& dispatch) {
         case ActionType::DoubleTap:
         case ActionType::TwoFingerTap: {
             const Uint8 button = action.type == ActionType::TwoFingerTap ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-            Move(action.x, action.y);
+            float x = action.x, y = action.y;
+            if (button == SDL_BUTTON_LEFT && gTapSnap) gTapSnap(x, y);
+            Move(x, y);
             Button(button, true);
             Button(button, false);
             break;

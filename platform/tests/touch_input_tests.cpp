@@ -231,6 +231,33 @@ int main(int argc, char** argv) {
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10},
               {Up, 1, .25f, .25f, 50}, {Up, 2, .75f, .25f, 70}},
              {"move 320,120", "down 1 320,120", "up 1 320,120", "leave 4"});
+    {   // hit slop (platform/touch/slop.h) reaches the tap through gTapSnap: left taps only, the original point otherwise
+        int asked = 0;
+        tpw::touch::gTapSnap = [&](float& x, float& y) {
+            ++asked;
+            if (x > 150) return false;   // the tap at x 100 is a near miss of a control at window point 200, 60
+            x = 200;
+            y = 60;
+            return true;
+        };
+        Sequence("a tap that misses snaps to the control beside it",
+                 {{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}},
+                 {"move 320,120", "down 0 320,120", "up 0 320,120", "leave 4"});
+        Check(asked == 1, "the snap is asked once for a tap");
+        Sequence("a tap the snap leaves alone stays at its press point",
+                 {{Down, 1, .75f, .25f, 0}, {Up, 1, .75f, .25f, 35}},
+                 {"move 520,120", "down 0 520,120", "up 0 520,120", "leave 4"});
+        asked = 0;
+        Sequence("the snap is never asked for a two-finger tap",
+                 {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Up, 1, .25f, .25f, 50}, {Up, 2, .75f, .25f, 70}},
+                 {"move 320,120", "down 1 320,120", "up 1 320,120", "leave 4"});
+        Check(asked == 0, "no snap for the right-click cancel");
+        Sequence("a drag is not snapped",
+                 {{Down, 1, .25f, .25f, 0}, {Move, 1, .375f, .25f, 30}, {Up, 1, .5f, .25f, 60}},
+                 {"move 120,120", "down 0 120,120", "move 220,120", "move 320,120", "up 0 320,120", "leave 4"});
+        Check(asked == 0, "no snap for a drag");
+        tpw::touch::gTapSnap = nullptr;
+    }
     Sequence("pinch expands through two wheel steps, then contracts one",
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Move, 2, .8125f, .25f, 30},
               {Move, 2, .75f, .25f, 50}, {Up, 1, .25f, .25f, 70}, {Up, 2, .75f, .25f, 80}},

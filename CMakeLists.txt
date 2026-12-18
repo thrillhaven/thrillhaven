@@ -108,6 +108,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/TpiUmbrellas.h
     include/helpers/SoundPoolLock.h
     include/mobile_hooks.h
+    include/mobile_scale_hooks.h
     include/packed_pixel.h
     include/port_wasd.h
     include/tpi_island_ring.h)
@@ -201,11 +202,14 @@ if(TPW_BUILD_TOUCH AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR TPW_LINUX))
 endif()
 if(TPW_BUILD_TOUCH)
   enable_testing()
-  add_library(tpw_touch STATIC platform/touch/gesture.cpp)
+  add_library(tpw_touch STATIC platform/touch/gesture.cpp platform/touch/slop.cpp)
   target_include_directories(tpw_touch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform/touch)
   add_executable(tpw_touch_gestures_tests tests/host_touch_gestures.cpp)
   target_link_libraries(tpw_touch_gestures_tests PRIVATE tpw_touch)
   add_test(NAME touch_gestures COMMAND tpw_touch_gestures_tests)
+  add_executable(tpw_touch_slop_tests tests/host_touch_slop.cpp)
+  target_link_libraries(tpw_touch_slop_tests PRIVATE tpw_touch)
+  add_test(NAME touch_slop COMMAND tpw_touch_slop_tests)
 endif()
 # Synthetic overlapping sprites through the same pass state and depth ordering as the world draw.
 if(TPW_BUILD_ASSETS_TESTS)
@@ -268,7 +272,7 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
   add_library(tpw_platform STATIC ${TPW_PLATFORM_SOURCES})
   if(TPW_DESKTOP_TOUCH)
     target_compile_definitions(tpw_platform PRIVATE TPW_TOUCH_INPUT)
-    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp)
+    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp platform/touch/slop.cpp)
   endif()
   target_include_directories(tpw_platform PUBLIC ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform)
   target_include_directories(tpw_platform PRIVATE ${TPW_DECOMP_DIR}/assets)   # gold_rides.cpp's gold_ride_table.h
@@ -353,6 +357,11 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
     if(TPW_MOVIES)
       target_compile_definitions(tpw_launcher_objects PRIVATE TPW_ANDROID_MOVIES=1)
     endif()
+  endif()
+  if(TPW_DESKTOP_TOUCH)
+    # Desktop touch reuses the Android interface scale (115 and 125 percent) through platform/touch/desktop_interface_scale.cpp.
+    target_sources(tpw_launcher_objects PRIVATE platform/android/interface_scale.cpp platform/touch/desktop_interface_scale.cpp
+                   launcher/touch_ui_targets.cpp)
   endif()
   target_include_directories(tpw_launcher_objects PRIVATE ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform launcher)
   if(APPLE)

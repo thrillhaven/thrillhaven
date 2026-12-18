@@ -6,7 +6,9 @@
 // their discs there, and Play starts the chosen edition from the verified data folder.
 #include <SDL3/SDL.h>
 #ifdef TPW_TOUCH_INPUT
+#include "touch/desktop_interface_scale.h"
 #include "touch/touch_input.h"
+#include "touch_ui_targets.h"
 #include <optional>
 #endif
 
@@ -1401,6 +1403,12 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         const std::string size = backend.Setting(tpw::ui::kInterfaceSizeKey);
         gUIScale = size == "85" ? 0.85f : size == "70" ? 0.7f : 1.0f;
         if (gUIScale != 1.0f) tpw::Log("interface size: %s%%", size.c_str());
+#ifdef TPW_TOUCH_INPUT
+        // The Settings box's "Touch button size" (115 or 125 percent: the Android interface scale), only while Touch controls is on.
+        const int enlarged = tpw::touch::EnableDesktopInterfaceScale(tpw::touch::gEnabled, backend.Setting(tpw::ui::kTouchSizeKey).c_str());
+        if (enlarged != 100) tpw::Log("touch button size: %d%% (the launcher's Settings)", enlarged);
+        if (tpw::touch::gEnabled) tpw::touch::UseGameWindowTargets();
+#endif
     }
     // The Settings box's "Varied sounds" (SoundRandom, include/AudioPlaceHolder.h): on unless launcher.ini says 0.
     gPortPcSoundPicks = backend.Setting(tpw::ui::kPcSoundPicksKey) != "0";

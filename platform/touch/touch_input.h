@@ -11,6 +11,12 @@ namespace tpw::touch {
 bool ConfigureGameTouch(bool enabled);
 extern bool gEnabled;
 
+// Set by the launcher (launcher/touch_ui_targets.cpp), which can read the game's window tree; empty without it.
+// gTapSnap may move a tap's point (window points) onto the control beside it and answers whether it did (hit slop).
+// gEachPass runs once a pass of the main loop while touch is on.
+extern std::function<bool(float& x, float& y)> gTapSnap;
+extern std::function<void()> gEachPass;
+
 class TouchInput {
 public:
     using Dispatch = std::function<void(const SDL_Event&)>;
