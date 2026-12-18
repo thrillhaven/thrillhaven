@@ -1164,6 +1164,11 @@ void EmitSections(Digest& d, int32_t tick) {
                 std::fwrite(kept.data(), 1, kept.size(), bin);
                 std::fclose(bin);
             }
+            std::snprintf(name, sizeof(name), "%s.thing%u.t%d.mem", d.path, static_cast<unsigned>(thing->mThingId), static_cast<int>(tick));
+            if (FILE* mem = std::fopen(name, "wb")) {   // the object's own bytes (host layout), to see which member differs
+                std::fwrite(entry->mThing, 1, 0x240, mem);
+                std::fclose(mem);
+            }
         }
         perKind[thing->mKind] = Fnv(perKind[thing->mKind] ? perKind[thing->mKind] : kFnvBasis, &hash, sizeof(hash));
         if (d.things != nullptr)
@@ -1213,7 +1218,7 @@ void Emit(bool atLoopEnd) {
                  bank != nullptr ? static_cast<int>(bank->GetBalance()) : 0, bank != nullptr ? static_cast<int>(bank->GetProfitThisYear()) : 0,
                  bank != nullptr ? static_cast<unsigned>(bank->TotalOutstandingOnLoans()) : 0u,
                  static_cast<unsigned>(gGameWorld->mPersonCount), used, guests, static_cast<unsigned long long>(things));
-    if (d.fullEvery > 0 && gTickCount % d.fullEvery == 0) {
+    if (d.fullEvery > 0 && gTickCount > 0 && gTickCount % d.fullEvery == 0) {   // never at tick 0: the world's save re-navigates every walker (CPeep::Serialise ends in SetDest), so it is an observer with a side effect
         uint32_t size = 0;
         const uint64_t hash = WorldStateHash(size);
         std::fprintf(d.out, " fullsize=%u fullhash=%016llx", static_cast<unsigned>(size), static_cast<unsigned long long>(hash));
