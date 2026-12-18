@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "fit.h"
+#include "frame_rate.h"
 #include "gfx.h"
 #include "handoff.h"
 #include "platform.h"
@@ -336,20 +337,31 @@ static bool gHoldFrameLimit = false;   // HoldToFrameLimit holds the frames to g
 // The swap waits for every refresh of the monitor (vsync), so the game draws at the monitor's
 // rate and no faster: the steps the original took once a frame take their pace from the clock (LbTime.h
 // kPortFrameStepTime), so the frame rate does not change how fast anything moves. With the launcher's Frame rate limit
-// (gfx::gFrameLimit) HoldToFrameLimit holds the frames to it as well. Logged again whenever the window is on a monitor
+// (gfx::gFrameLimit) HoldToFrameLimit holds the frames to it as well. The limit Maximum (gfx::gFrameUncapped) turns
+// vsync off instead: frames are shown as fast as they are made. Logged again whenever the window is on a monitor
 // with another refresh rate.
 // TPW_VSYNC_EVERY_REFRESH set (to anything) leaves the limit out: a test-only setting for devtools/run_launcher.sh and
 // devtools/playtest.ps1, whose recipes click at pass numbers.
 static void WaitForEveryRefresh() {
     static float applied = -1.0f;
+    static bool appliedUncapped = false;
     const SDL_DisplayID display = SDL_GetDisplayForWindow(gWindow.sdl);
     const SDL_DisplayMode* mode = display != 0 ? SDL_GetCurrentDisplayMode(display) : nullptr;
     const float refresh = mode != nullptr ? mode->refresh_rate : 0.0f;
-    if (refresh == applied) return;
+    const bool testRun = std::getenv("TPW_VSYNC_EVERY_REFRESH") != nullptr;
+    const bool uncapped = gfx::gFrameUncapped && !testRun;
+    if (refresh == applied && uncapped == appliedUncapped) return;
     applied = refresh;
-    if (!gfx::SetSwapInterval(1)) tpw::Log("vsync: refused (%s)", SDL_GetError());
+    appliedUncapped = uncapped;
     gHoldFrameLimit = false;
-    if (std::getenv("TPW_VSYNC_EVERY_REFRESH") != nullptr) {
+    if (uncapped) {
+        if (!gfx::SetSwapInterval(0)) tpw::Log("vsync: could not be turned off (%s)", SDL_GetError());
+        tpw::Log("vsync: off, no frame limit (the launcher's Frame rate limit: Maximum); display %.2f Hz",
+                 static_cast<double>(refresh));
+        return;
+    }
+    if (!gfx::SetSwapInterval(1)) tpw::Log("vsync: refused (%s)", SDL_GetError());
+    if (testRun) {
         tpw::Log("vsync: every refresh of %.2f Hz, no frame limit (TPW_VSYNC_EVERY_REFRESH, a test run)",
                  static_cast<double>(refresh));
     } else if (gfx::gFrameLimit > 0) {
@@ -362,23 +374,17 @@ static void WaitForEveryRefresh() {
 }
 
 // Just before a swap, with the launcher's Frame rate limit: waits until a frame's time (a gFrameLimit'th of a second)
-// after the last frame's turn. The turns keep to a fixed grid, so the frames average the rate exactly; a frame more than a
-// turn late starts the grid again from now rather than rushing to catch up. A limit at or above the monitor's refresh
-// never waits here: vsync holds it to the refresh.
+// after the last frame's turn (framerate::PaceFrame). A limit at or above the monitor's refresh never waits here: vsync
+// holds it to the refresh.
 static void HoldToFrameLimit() {
     static Uint64 next = 0;   // the next frame's turn, SDL_GetTicksNS (0: none yet)
     if (!gHoldFrameLimit || gfx::gFrameLimit <= 0) {
         next = 0;
         return;
     }
-    const Uint64 frame = 1000000000ull / static_cast<Uint64>(gfx::gFrameLimit);
-    const Uint64 now = SDL_GetTicksNS();
-    if (next == 0 || now > next + frame) {
-        next = now + frame;
-        return;
-    }
-    if (now < next) SDL_DelayPrecise(next - now);
-    next += frame;
+    const framerate::Pace pace = framerate::PaceFrame(SDL_GetTicksNS(), next, 1000000000ull / static_cast<Uint64>(gfx::gFrameLimit));
+    if (pace.waitNs > 0) SDL_DelayPrecise(pace.waitNs);
+    next = pace.nextTurn;
 }
 
 // The frame (gfx.h): the game's picture is copied (the cursor is drawn on the copy, so the game's own picture never
@@ -395,6 +401,10 @@ void SwapBuffers() {
     if (!config().dumpFramesDir.empty()) DumpFrame();
     int pixelsWide = 0, pixelsHigh = 0;
     SDL_GetWindowSizeInPixels(gWindow.sdl, &pixelsWide, &pixelsHigh);
+    if (gfx::gShowFrameRate) {   // after the dump: the saved frames never carry the counter
+        const bool inGameSize = gFit.wanted && gfx::FitReady();
+        gfx::DrawFrameRateCounter(inGameSize ? gFit.gameWide : pixelsWide, inGameSize ? gFit.gameHigh : pixelsHigh);
+    }
     fit::PixelBox box{0, 0, pixelsWide, pixelsHigh};
     if (gFit.wanted && gfx::FitReady()) box = fit::RoundBox(fit::Letterbox(pixelsWide, pixelsHigh, gFit.gameWide, gFit.gameHigh));
     WaitForEveryRefresh();

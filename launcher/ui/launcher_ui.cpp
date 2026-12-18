@@ -216,7 +216,9 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     for (const SamOption& option : SamOptions()) samChoices_.push_back(SamChoice(option, backend_.Setting(option.key)) + 1);
     samRects_.resize(SamOptions().size());
     drawDistance_ = DrawDistanceSetting(backend_.Setting(kDrawDistanceKey));
-    frameRate_ = FrameRateSetting(backend_.Setting(kFrameRateKey));
+    frameRate_ = framerate::ChoiceIndex(framerate::ParseLimit(backend_.Setting(kFrameRateKey)));
+    showFrameRate_ = framerate::ParseSwitch(backend_.Setting(kShowFrameRateKey));
+    smoothMotion_ = framerate::ParseSwitch(backend_.Setting(kSmoothMotionKey));
     pcSoundPicks_ = backend_.Setting(kPcSoundPicksKey) != "0";
     rideBadges_ = backend_.Setting(kRideBadgesKey) != "0";
     hideLightningFlash_ = backend_.Setting(kHideLightningFlashKey) == "1";
@@ -324,10 +326,6 @@ void LauncherUi::HandleEvent(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             gameSettingsStale_ = true;   // the window is back: the game may have changed its files (RefreshGameSettings)
-            break;
-        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-            frameRateTopStale_ = true;   // the Frame rate limit slider's top is read again (DrawSettings)
             break;
         case SDL_EVENT_KEY_DOWN:
             if (onlineServerEditing_) {   // the Online server field has the keyboard
@@ -1435,10 +1433,8 @@ int SamChoice(const SamOption& option, const std::string& value) {
 }
 
 int FrameRateSetting(const std::string& value) {
-    if (value.empty() || value.size() > 4 || !std::all_of(value.begin(), value.end(), [](char c) { return c >= '0' && c <= '9'; }))
-        return 0;
-    const int rate = std::stoi(value);
-    return rate >= kFrameRateLowest ? rate : 0;
+    const framerate::Limit limit = framerate::ParseLimit(value);
+    return limit.kind == framerate::LimitKind::Fixed ? limit.fps : 0;
 }
 
 std::string LanguageShownName(const std::string& name) {
@@ -1604,7 +1600,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   4 + 2 * text_.LineHeight(style::kSmallBold) + text_.LineHeight(style::kBodyBold) + 4 + (10 + (kRideBadgesRow ? 1 : 0) + (kLightningFlashRow ? 1 : 0)) * rowH +
                   (kFreeCameraRow ? (freeCamera_ ? 8 : 1) : 0) * rowH +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH +
-                  text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 1 + (kDrawDistanceRow ? 1 : 0)) * rowH +
+                  text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 3 + (kDrawDistanceRow ? 1 : 0)) * rowH + kFrameRateListExtra +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH + (rendererRow_ ? rowH : 0.0f) + (fillNotchRow_ ? rowH : 0.0f) +
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
 #ifdef TPW_TOUCH_INPUT
@@ -2181,39 +2177,56 @@ void LauncherUi::DrawSettings(const Rect& w) {
             y += rowH;
         }
     }
-    {   // the Frame rate limit (kFrameRateKey): kFrameRateLowest up to the monitor's refresh, which is Monitor (no limit)
-        Rect row{in.x, y, in.w, rowH - 6};
-        canvas_.FillRound(row, 10, stripe % 2 ? colour::kCream : colour::kYellowSoft.WithAlpha(120));
-        if (frameRateTopStale_) {   // the monitor's refresh rate, read again only when the window or the mode changed
-            frameRateTopStale_ = false;
-            frameRateHighest_ = 60;
-            const SDL_DisplayID display = window_ != nullptr ? SDL_GetDisplayForWindow(window_) : 0;
-            const SDL_DisplayMode* mode = display != 0 ? SDL_GetCurrentDisplayMode(display) : nullptr;
-            if (mode != nullptr && mode->refresh_rate > 0)
-                frameRateHighest_ = std::max(kFrameRateLowest, static_cast<int>(std::lround(mode->refresh_rate)));
-        }
-        const float sliderW = 220, valueW = 84;
-        float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+    {   // the Frame rate limit (kFrameRateKey): Display rate, Maximum, then 90, 60, 45, 40, 30, the list on a line of its own
+        Rect row{in.x, y, in.w, rowH - 6 + kFrameRateListExtra};
+        canvas_.FillRound(row, 10, stripe++ % 2 ? colour::kCream : colour::kYellowSoft.WithAlpha(120));
+        float ty = row.y + 8;
         text_.Draw(style::kBodyBold, row.x + 12, ty, "Frame rate limit", colour::kInk);
-        const char* frameRateLine = frameRate_ == 0 ? "A frame for every refresh of the monitor"
-                                                    : "The most frames a second the game draws";
+        const char* frameRateLine = frameRate_ == 1 ? "Maximum: no limit. Draws as fast as it can and uses more battery."
+                                                    : "Display follows your screen's refresh rate. Lower limits save battery.";
         text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
-                   text_.Fit(style::kSmall, frameRateLine, row.w - 12 - sliderW - valueW - 24, false), colour::kInkSoft);
-        // The slider's right end, the monitor's refresh rate, is Monitor (0).
-        const int before = frameRate_ == 0 ? frameRateHighest_ : std::min(frameRate_, frameRateHighest_);
-        int position = before;
-        frameRateRect_ = {row.Right() - 12 - sliderW, row.CentreY() - 18, sliderW, 36};
-        const bool kept = ui_.Slider("frame-rate", frameRateRect_, position, kFrameRateLowest, frameRateHighest_);
-        if (position != before) frameRate_ = position >= frameRateHighest_ ? 0 : position;
-        const std::string shown = frameRate_ == 0 ? "Monitor" : std::to_string(frameRate_) + " fps";
-        text_.Draw(style::kButton, frameRateRect_.x - 12 - text_.Width(style::kButton, shown),
-                   row.CentreY() - text_.LineHeight(style::kButton) * 0.5f, shown, colour::kInk);
-        if (kept) {
+                   text_.Fit(style::kSmall, frameRateLine, row.w - 24, false), colour::kInkSoft);
+        std::vector<std::string> labels = {"Display", "Max"};
+        for (int i = 2; i < framerate::kChoiceCount; ++i) labels.push_back(std::to_string(framerate::kChoiceFps[i]) + " fps");
+        frameRateRect_ = {row.x + 12, row.Bottom() - 8 - 36, row.w - 24, 36};
+        if (ui_.Segmented("frame-rate", frameRateRect_, labels, std::vector<bool>(labels.size(), true), frameRate_)) {
             std::string err;
-            if (!backend_.SaveSetting(kFrameRateKey, std::to_string(frameRate_), err))
+            if (!backend_.SaveSetting(kFrameRateKey, framerate::LimitValue(framerate::ChoiceLimit(frameRate_)), err))
                 settingsMessage_ = "Cannot keep the setting: " + err;
         }
-        y += rowH;
+        y += rowH + kFrameRateListExtra;
+    }
+    {   // Show frame rate (kShowFrameRateKey) and Smooth motion (kSmoothMotionKey, greyed: nothing reads it yet)
+        struct SwitchRow {
+            const char* id;
+            const char* title;
+            const char* line;
+            const char* key;
+            bool* on;
+            Rect* rect;
+            bool enabled;
+        };
+        const SwitchRow rows[] = {
+            {"show-frame-rate", "Show frame rate", "A small counter in the corner of the picture", kShowFrameRateKey,
+             &showFrameRate_, &showFrameRateRect_, true},
+            {"smooth-motion", "Smooth motion",
+             "Draws extra frames between game updates. Not available yet.",
+             kSmoothMotionKey, &smoothMotion_, &smoothMotionRect_, false},
+        };
+        for (const SwitchRow& r : rows) {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, stripe++ % 2 ? colour::kCream : colour::kYellowSoft.WithAlpha(120));
+            float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+            text_.Draw(style::kBodyBold, row.x + 12, ty, r.title, r.enabled ? colour::kInk : colour::kInkSoft);
+            text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                       text_.Fit(style::kSmall, r.line, row.w - 12 - 56 - 24, false), colour::kInkSoft);
+            *r.rect = {row.Right() - 12 - 56, row.CentreY() - 16, 56, 32};
+            if (ui_.Toggle(r.id, *r.rect, *r.on, r.enabled)) {
+                std::string err;
+                if (!backend_.SaveSetting(r.key, *r.on ? "1" : "0", err)) settingsMessage_ = "Cannot keep the setting: " + err;
+            }
+            y += rowH;
+        }
     }
 
     text_.Draw(style::kBodyBold, in.x, y, "Launcher", colour::kInk);

@@ -521,6 +521,10 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   tpw_slice(TARGET tpw_platform_tests NAME platform_tests KEEP ${TPW_PLATFORM_TESTS_KEEP})
   target_link_libraries(tpw_platform_tests PRIVATE tpw_platform)
   add_test(NAME platform COMMAND tpw_platform_tests)
+  # The frame rate settings' rules and the limiter's pacing math (platform/frame_rate.h): header only, no display.
+  add_executable(tpw_frame_rate_tests platform/tests/frame_rate_tests.cpp)
+  target_include_directories(tpw_frame_rate_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
+  add_test(NAME frame_rate COMMAND tpw_frame_rate_tests)
   # The test runs' fixed clock (TPW_FIXED_CLOCK, platform/sams_core.cpp), which is read once a run: a run of its own.
   add_test(NAME fixed_clock COMMAND tpw_platform_tests --fixed-clock)
   if(TPW_DESKTOP_TOUCH)
