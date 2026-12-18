@@ -43,6 +43,7 @@
 #include "TPMain.h"
 #include "port_wasd.h"
 #include "PortLightningFlash.h"
+#include "PortNotificationText.h"
 #include "PortSmoothMotion.h"
 #include "tpw_probe.h"
 #include "ResolutionBalance.h"
@@ -291,6 +292,7 @@ bool ScreenPixels(int32_t& wide, int32_t& high) {
 struct FeelStart {
     tpw::feel::Size size;
     tpw::framerate::Limit limit;
+    bool largeNotificationText = false;   // the Settings box's Message text size starts at Large (a small screen or a Deck)
 };
 const FeelStart& Feel() {
     static const FeelStart start = [] {
@@ -307,6 +309,7 @@ const FeelStart& Feel() {
             const tpw::feel::Screen screen{wide, high, mode->refresh_rate};
             found.size = tpw::feel::DefaultRenderSize(screen, deck);
             found.limit = tpw::feel::DefaultFrameLimit(screen, deck);
+            found.largeNotificationText = tpw::feel::DefaultLargeNotificationText(screen, deck);
             tpw::Log("screen: %dx%d at %.2f Hz%s; default size %s, default frame rate limit %s", wide, high,
                      static_cast<double>(mode->refresh_rate), deck ? ", a Steam Deck" : "",
                      found.size.wide > 0 ? (std::to_string(found.size.wide) + "x" + std::to_string(found.size.high)).c_str() : "the game's own",
@@ -1262,6 +1265,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         // the game would run it below. --resolution and --aspect are one start's and are not shown or saved here.
         placement.gameSettings = true;
         tpw::framerate::gDefaultLimit = Feel().limit;   // before the Settings box reads frame_rate_limit
+        tpw::feel::gDefaultLargeNotificationText = Feel().largeNotificationText;   // and notification_text_scale
         placement.gameSource.sizes = PortGameSizeRules(kDefaultResolution, [] {
             static int shape = -1;
             if (shape >= 0) return shape;
@@ -1431,6 +1435,11 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
                   "the Draw distance row's choices are gPortDrawDistance's steps");
     gPortDrawDistance = tpw::ui::DrawDistanceSetting(backend.Setting(tpw::ui::kDrawDistanceKey));
     tpw::Log("draw distance: %s (the launcher's Settings)", tpw::ui::kDrawDistanceValues[gPortDrawDistance]);
+    {   // the Settings box's "Message text size" (PortNotificationText.h): Large on a handheld unless launcher.ini says otherwise
+        const int choice = tpw::feel::NotificationTextChoice(backend.Setting(tpw::feel::kNotificationTextKey), Feel().largeNotificationText);
+        gPortNotificationTextScale = tpw::feel::NotificationTextScale(choice);
+        if (choice != 0) tpw::Log("message text size: %s (%.1fx)", tpw::feel::kNotificationTextValues[choice], static_cast<double>(gPortNotificationTextScale));
+    }
     {   // the Settings box's interface size (UI_SetRealScreenRez)
         const std::string size = backend.Setting(tpw::ui::kInterfaceSizeKey);
         gUIScale = size == "85" ? 0.85f : size == "70" ? 0.7f : 1.0f;
@@ -1556,6 +1565,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         const std::string value = backend.Setting(tpw::framerate::kLimitKey);
 #ifdef TPW_PORT_FIX
         tpw::framerate::gDefaultLimit = Feel().limit;
+        tpw::feel::gDefaultLargeNotificationText = Feel().largeNotificationText;
 #endif
         const tpw::framerate::Limit limit = tpw::framerate::EffectiveLimit(value);
         tpw::gfx::gFrameLimit = limit.kind == tpw::framerate::LimitKind::Fixed ? limit.fps : 0;

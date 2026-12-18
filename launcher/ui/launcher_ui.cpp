@@ -216,6 +216,7 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     for (const SamOption& option : SamOptions()) samChoices_.push_back(SamChoice(option, backend_.Setting(option.key)) + 1);
     samRects_.resize(SamOptions().size());
     drawDistance_ = DrawDistanceSetting(backend_.Setting(kDrawDistanceKey));
+    notificationText_ = feel::NotificationTextChoice(backend_.Setting(feel::kNotificationTextKey), feel::gDefaultLargeNotificationText);
     frameRate_ = framerate::ChoiceIndex(framerate::EffectiveLimit(backend_.Setting(kFrameRateKey)));
     showFrameRate_ = framerate::ParseSwitch(backend_.Setting(kShowFrameRateKey));
     smoothMotion_ = framerate::ParseSwitch(backend_.Setting(kSmoothMotionKey));
@@ -1597,7 +1598,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
     // Everything below the title, as drawn below: the Game section's 10 rows, Show Ride Badges (kRideBadgesRow) and Hide lightning flash (kLightningFlashRow), the Renderer and Fill Around Camera rows (counted last) when shown.
     // A row added below is counted here too; the Settings scroll test checks the sum against what is drawn.
     float bodyH = 2 * (text_.LineHeight(style::kBodyBold) + 4) + 40 + text_.LineHeight(style::kSmall) + 14 + 3 * rowH +
-                  4 + 2 * text_.LineHeight(style::kSmallBold) + text_.LineHeight(style::kBodyBold) + 4 + (10 + (kRideBadgesRow ? 1 : 0) + (kLightningFlashRow ? 1 : 0)) * rowH +
+                  4 + 2 * text_.LineHeight(style::kSmallBold) + text_.LineHeight(style::kBodyBold) + 4 + (10 + (kRideBadgesRow ? 1 : 0) + (kLightningFlashRow ? 1 : 0) + (kNotificationTextRow ? 1 : 0)) * rowH +
                   (kFreeCameraRow ? (freeCamera_ ? 8 : 1) : 0) * rowH +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH +
                   text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 3 + (kDrawDistanceRow ? 1 : 0)) * rowH + kFrameRateListExtra +
@@ -2117,6 +2118,26 @@ void LauncherUi::DrawSettings(const Rect& w) {
                           interfaceSize_)) {
             std::string err;
             if (!backend_.SaveSetting(kInterfaceSizeKey, kValues[interfaceSize_], err))
+                settingsMessage_ = "Cannot keep the setting: " + err;
+        }
+        y += rowH;
+    }
+    notificationTextRect_ = {};
+    if (kNotificationTextRow) {   // Message text size (feel_defaults.h kNotificationTextKey)
+        Rect row{in.x, y, in.w, rowH - 6};
+        canvas_.FillRound(row, 10, colour::kCream);
+        const float segW = 210;
+        float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+        text_.Draw(style::kBodyBold, row.x + 12, ty, "Message text size", colour::kInk);
+        text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                   text_.Fit(style::kSmall, "Larger text in messages and tooltips", row.w - 12 - segW - 24, false),
+                   colour::kInkSoft);
+        static const std::vector<std::string> kTextSizes = {"Normal", "Large"};
+        notificationTextRect_ = {row.Right() - 12 - segW, row.CentreY() - 18, segW, 36};
+        if (ui_.Segmented("notification-text", notificationTextRect_, kTextSizes, std::vector<bool>(kTextSizes.size(), true),
+                          notificationText_)) {
+            std::string err;
+            if (!backend_.SaveSetting(feel::kNotificationTextKey, feel::kNotificationTextValues[notificationText_], err))
                 settingsMessage_ = "Cannot keep the setting: " + err;
         }
         y += rowH;

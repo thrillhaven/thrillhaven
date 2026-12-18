@@ -4440,6 +4440,71 @@ void CheckVisitorLooks(SDL_Renderer* renderer) {
     Check(again.SamOptionChoice(index) == 4, "visitor looks: a new window shows the kept choice");
 }
 
+// The Settings box's Message text size row (feel_defaults.h kNotificationTextKey; TPW_PORT_FIX notiftext): right below Interface
+// size, Normal by default on an ordinary screen and Large by default where the launcher found a handheld, a saved value winning
+// over either, a click keeps "normal" or "large", and a new window shows the kept one.
+void CheckNotificationText(SDL_Renderer* renderer) {
+    namespace fe = tpw::feel;
+    Check(fe::NotificationTextChoice("", false) == 0 && fe::NotificationTextChoice("", true) == 1 &&
+              fe::NotificationTextChoice("normal", true) == 0 && fe::NotificationTextChoice("large", false) == 1 &&
+              fe::NotificationTextChoice("bogus", true) == 1 && fe::NotificationTextChoice("bogus", false) == 0,
+          "message text: nothing or an unknown value is the screen's default; normal and large read as themselves");
+    Check(fe::NotificationTextScale(0) == 1.0f && fe::NotificationTextScale(1) == fe::kNotificationLargeScale,
+          "message text: Normal is the original's size, Large the larger one");
+    FakeBackend b;
+    const float width = metric::kMinWidth, height = metric::kMinHeight;
+    fe::gDefaultLargeNotificationText = false;
+    {
+        LauncherUi ui(renderer, b);
+        auto frames = [&](int n) {
+            for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
+        };
+        ui.ShowSettings(true);
+        frames(1);
+        Check(ui.NotificationTextChoice() == 0, "message text: Normal on an ordinary screen");
+        if (!kNotificationTextRow) {
+            Check(ui.NotificationTextRect().w == 0, "message text: no row without the port's fixes");
+            return;
+        }
+        const auto inBox = [&](const Rect& r) { return r.y > metric::kMargin && r.Bottom() <= height - metric::kMargin; };
+        ui.HandleEvent(MotionEvent(width * 0.5f, height * 0.5f));
+        for (int notch = 0; notch < 60 && !inBox(ui.NotificationTextRect()); ++notch) {
+            ui.HandleEvent(WheelEvent(-1));
+            frames(1);
+        }
+        const Rect row = ui.NotificationTextRect();
+        Check(row.w > 0 && inBox(row), "message text: the row scrolls into the box");
+        Check(ui.InterfaceSizeRect().Bottom() <= row.y, "message text: the row sits below Interface size");
+        CheckEq(b.Setting(fe::kNotificationTextKey), "", "message text: nothing written until changed");
+        const auto click = [&](int choice) {
+            const float x = row.x + row.w * (static_cast<float>(choice) + 0.5f) / 2.0f, y = row.CentreY();
+            ui.HandleEvent(MotionEvent(x, y));
+            frames(1);
+            ui.HandleEvent(ButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y));
+            frames(1);
+            ui.HandleEvent(ButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y));
+            frames(1);
+        };
+        click(1);
+        CheckEq(b.Setting(fe::kNotificationTextKey), "large", "message text: a click on Large keeps large");
+        Check(ui.NotificationTextChoice() == 1, "message text: the row shows Large");
+        click(0);
+        CheckEq(b.Setting(fe::kNotificationTextKey), "normal", "message text: a click on Normal keeps normal");
+        ui.ShowSettings(false);
+        frames(1);
+        Check(ui.NotificationTextRect().w == 0, "message text: no switch while the box is closed");
+    }
+    {   // a kept Normal wins over a handheld's Large default; with nothing kept the default shows
+        fe::gDefaultLargeNotificationText = true;
+        LauncherUi again(renderer, b);
+        Check(again.NotificationTextChoice() == 0, "message text: a kept Normal wins over the handheld default");
+        FakeBackend fresh;
+        LauncherUi handheld(renderer, fresh);
+        Check(handheld.NotificationTextChoice() == 1, "message text: Large by default on a handheld");
+    }
+    fe::gDefaultLargeNotificationText = false;
+}
+
 // The Settings box's Draw distance row (launcher_ui.h kDrawDistanceKey; TPW_PORT_FIX drawdist): only with the port's fixes,
 // right below View distance, Farther (the first step above the original's) by default and when launcher.ini has nothing
 // or an unknown value, a click on a choice keeps "original", "farther" or "whole", and a new window shows the kept one.
@@ -5696,6 +5761,7 @@ void CheckKeepSettings(const std::string& screens) {
         Check(backend.SaveSetting(kFreeFlySpeedKey, "2.5", err), "keep settings: the fly speed is saved: " + err);
         Check(backend.SaveSetting(kDrawDistanceKey, "whole", err), "keep settings: Draw distance is saved: " + err);
         Check(backend.SaveSetting(kHideLightningFlashKey, "1", err), "keep settings: Hide lightning flash is saved: " + err);
+        Check(backend.SaveSetting(tpw::feel::kNotificationTextKey, "large", err), "keep settings: Message text size is saved: " + err);
         Check(backend.SaveSetting("mod.test-unlisted", "1", err), "keep settings: another key is saved: " + err);
         CheckEq(saved("mod.test-on"), "1", "keep settings: the switch is in the file before Play");
         backend.SetLastChoice(assets::EditionName(assets::kEditionUs), err);   // what Play does
@@ -5708,6 +5774,7 @@ void CheckKeepSettings(const std::string& screens) {
         CheckEq(saved(kFreeFlySpeedKey), "2.5", "keep settings: the fly speed stays after Play");
         CheckEq(saved(kDrawDistanceKey), "whole", "keep settings: Draw distance stays after Play");
         CheckEq(saved(kHideLightningFlashKey), "1", "keep settings: Hide lightning flash stays after Play");
+        CheckEq(saved(tpw::feel::kNotificationTextKey), "large", "keep settings: Message text size stays after Play");
         CheckEq(saved("mod.test-unlisted"), "(absent)", "keep settings: only the keys named are written again");
         CheckEq(saved("mod.test-never"), "(absent)", "keep settings: a key never saved is not written");
     }
@@ -5775,6 +5842,7 @@ int main(int argc, char** argv) {
             CheckSettingsScroll(renderer);
             CheckVisitorLooks(renderer);
             CheckDrawDistance(renderer);
+            CheckNotificationText(renderer);
             CheckSoundPanSwitch(renderer);
             CheckRideBadgesSwitch(renderer);
             CheckLightningFlashSwitch(renderer);

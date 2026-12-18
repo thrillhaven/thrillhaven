@@ -3,6 +3,7 @@
 #include "feel_defaults.h"
 
 #include <cstdio>
+#include <string>
 
 namespace fe = tpw::feel;
 namespace fr = tpw::framerate;
@@ -79,7 +80,27 @@ static void TestSavedWins() {
     fr::gDefaultLimit = {};
 }
 
+static void TestNotificationText() {
+    // the handheld default: a small screen or a Deck starts at Large, every other screen at Normal
+    CHECK(fe::DefaultLargeNotificationText({1280, 800, 90.0f}, true), "Deck panel: Large by default");
+    CHECK(fe::DefaultLargeNotificationText({1280, 800, 60.0f}, false), "a 1280x800 screen: Large by default");
+    CHECK(fe::DefaultLargeNotificationText({1280, 720, 60.0f}, false), "a 1280x720 screen: Large by default");
+    CHECK(fe::DefaultLargeNotificationText({3840, 2160, 60.0f}, true), "a docked Deck: Large by default");
+    CHECK(!fe::DefaultLargeNotificationText({1920, 1080, 60.0f}, false), "1080p desktop: Normal");
+    CHECK(!fe::DefaultLargeNotificationText({2560, 1600, 120.0f}, false), "2560x1600: Normal");
+    CHECK(!fe::DefaultLargeNotificationText({0, 0, 0.0f}, false), "a screen that cannot be asked: Normal");
+    // a saved value wins over the default, and an unreadable one is the default
+    CHECK(fe::NotificationTextChoice("", false) == 0 && fe::NotificationTextChoice("", true) == 1, "nothing saved: the default");
+    CHECK(fe::NotificationTextChoice("normal", true) == 0, "Normal saved wins over a handheld's default");
+    CHECK(fe::NotificationTextChoice("large", false) == 1, "Large saved wins over an ordinary screen's default");
+    CHECK(fe::NotificationTextChoice("Large", false) == 0 && fe::NotificationTextChoice("1.4", true) == 1, "an unknown value is the default");
+    CHECK(fe::NotificationTextScale(0) == 1.0f, "Normal is the original's size exactly");
+    CHECK(fe::NotificationTextScale(1) == 1.4f, "Large is 1.4");
+    CHECK(std::string(fe::kNotificationTextKey) == "notification_text_scale", "the launcher.ini key");
+}
+
 int main() {
+    TestNotificationText();
     TestSize();
     TestDeckDetection();
     TestLimit();
