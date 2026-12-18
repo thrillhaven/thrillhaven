@@ -216,7 +216,7 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     for (const SamOption& option : SamOptions()) samChoices_.push_back(SamChoice(option, backend_.Setting(option.key)) + 1);
     samRects_.resize(SamOptions().size());
     drawDistance_ = DrawDistanceSetting(backend_.Setting(kDrawDistanceKey));
-    frameRate_ = framerate::ChoiceIndex(framerate::ParseLimit(backend_.Setting(kFrameRateKey)));
+    frameRate_ = framerate::ChoiceIndex(framerate::EffectiveLimit(backend_.Setting(kFrameRateKey)));
     showFrameRate_ = framerate::ParseSwitch(backend_.Setting(kShowFrameRateKey));
     smoothMotion_ = framerate::ParseSwitch(backend_.Setting(kSmoothMotionKey));
     pcSoundPicks_ = backend_.Setting(kPcSoundPicksKey) != "0";
@@ -1433,7 +1433,7 @@ int SamChoice(const SamOption& option, const std::string& value) {
 }
 
 int FrameRateSetting(const std::string& value) {
-    const framerate::Limit limit = framerate::ParseLimit(value);
+    const framerate::Limit limit = framerate::EffectiveLimit(value);
     return limit.kind == framerate::LimitKind::Fixed ? limit.fps : 0;
 }
 
@@ -2182,7 +2182,9 @@ void LauncherUi::DrawSettings(const Rect& w) {
         canvas_.FillRound(row, 10, stripe++ % 2 ? colour::kCream : colour::kYellowSoft.WithAlpha(120));
         float ty = row.y + 8;
         text_.Draw(style::kBodyBold, row.x + 12, ty, "Frame rate limit", colour::kInk);
+        const bool startsAtHalf = backend_.Setting(kFrameRateKey).empty() && framerate::gDefaultLimit.kind == framerate::LimitKind::Fixed;
         const char* frameRateLine = frameRate_ == 1 ? "Maximum: no limit. Draws as fast as it can and uses more battery."
+                                    : startsAtHalf  ? "Starts at half your screen's refresh rate, which keeps motion even. Display follows the refresh rate."
                                                     : "Display follows your screen's refresh rate. Lower limits save battery.";
         text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
                    text_.Fit(style::kSmall, frameRateLine, row.w - 24, false), colour::kInkSoft);

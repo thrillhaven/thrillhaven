@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -79,6 +80,7 @@
 #include "platform.h"
 #include "sound_device.h"
 #include "gfx.h"
+#include "feel_defaults.h"
 #include "frame_rate.h"
 #include "handoff.h"
 #include "log_export.h"
@@ -192,12 +194,9 @@ public:
             int32_t wide = 0;
             int32_t high = 0;
             UI_PresetSize(saved, aspect, wide, high);
-#ifdef __ANDROID__
-            // Android starts at Full HD (LauncherMain), so a preset saved from the options panel replaces that start size.
+            // Android and a small screen start at a size of their own (LauncherMain), so a preset saved from the options panel
+            // replaces that start size.
             const bool savedPresetReplacesDefault = gPortStartWide != 0 && PortResolutionPreset(setting, 0) != 0;
-#else
-            const bool savedPresetReplacesDefault = false;
-#endif
             if (exact && gStartAtSavedShape && PortSizeFits(exactWide, exactHigh)) {
                 mPreset = UI_ClosestPreset(exactWide, exactHigh, UI_SizeAspect(exactWide, exactHigh));
                 gUIWideAspect = UI_SizeAspect(exactWide, exactHigh);
@@ -209,9 +208,7 @@ public:
                        PortSizeFits(wide, high)) {
                 mPreset = saved;
                 gUIWideAspect = aspect;
-#ifdef __ANDROID__
                 gPortStartWide = gPortStartHigh = 0;
-#endif
                 tpw::Log("resolution: %dx%d (preset %d), saved from the options panel", wide, high, mPreset);
                 tpw::LogFileF("game size: %dx%d (preset %d), saved from the options panel", wide, high, mPreset);
             }
@@ -287,6 +284,38 @@ bool ScreenPixels(int32_t& wide, int32_t& high) {
     wide = 2 * static_cast<int32_t>(static_cast<float>(mode->w) * mode->pixel_density * 0.5f);
     high = 2 * static_cast<int32_t>(static_cast<float>(mode->h) * mode->pixel_density * 0.5f);
     return true;
+}
+
+// The starting size and frame rate limit for a small screen or a Steam Deck (platform/feel_defaults.h), found once. Both are
+// defaults only: a saved size, a saved limit, --resolution and --aspect win. Android keeps its own start (Full HD) and gets none.
+struct FeelStart {
+    tpw::feel::Size size;
+    tpw::framerate::Limit limit;
+};
+const FeelStart& Feel() {
+    static const FeelStart start = [] {
+        FeelStart found;
+#if !defined(__ANDROID__)
+        const SDL_DisplayMode* mode = ScreenMode();
+        int32_t wide = 0, high = 0;
+        if (mode != nullptr && ScreenPixels(wide, high)) {
+            std::string product;
+#if defined(__linux__)
+            std::ifstream("/sys/class/dmi/id/product_name") >> product;
+#endif
+            const bool deck = tpw::feel::IsSteamDeck(std::getenv("SteamDeck"), product);
+            const tpw::feel::Screen screen{wide, high, mode->refresh_rate};
+            found.size = tpw::feel::DefaultRenderSize(screen, deck);
+            found.limit = tpw::feel::DefaultFrameLimit(screen, deck);
+            tpw::Log("screen: %dx%d at %.2f Hz%s; default size %s, default frame rate limit %s", wide, high,
+                     static_cast<double>(mode->refresh_rate), deck ? ", a Steam Deck" : "",
+                     found.size.wide > 0 ? (std::to_string(found.size.wide) + "x" + std::to_string(found.size.high)).c_str() : "the game's own",
+                     found.limit.kind == tpw::framerate::LimitKind::Fixed ? std::to_string(found.limit.fps).c_str() : "Display rate");
+        }
+#endif
+        return found;
+    }();
+    return start;
 }
 #endif
 
@@ -1232,6 +1261,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         // The Settings box's Game options: the files the game keeps its Options panel's settings in, for each edition as
         // the game would run it below. --resolution and --aspect are one start's and are not shown or saved here.
         placement.gameSettings = true;
+        tpw::framerate::gDefaultLimit = Feel().limit;   // before the Settings box reads frame_rate_limit
         placement.gameSource.sizes = PortGameSizeRules(kDefaultResolution, [] {
             static int shape = -1;
             if (shape >= 0) return shape;
@@ -1245,7 +1275,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
             static tpw::ui::GameSize screen;
             if (screen.width == 0) ScreenPixels(screen.width, screen.height);
             return screen;
-        });
+        }, [] { return tpw::ui::GameSize{Feel().size.wide, Feel().size.high}; });
         placement.gameSource.userFolder = [&backend, &prefPath, given = config.userDir](int edition) {
             if (!given.empty()) return given;
             const std::filesystem::path saves = std::filesystem::path(backend.DataFolder()) / "saves" / (edition == 0 ? "us" : "eur");
@@ -1524,11 +1554,15 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
 #endif
     {   // The Settings box's "Frame rate limit" (gfx::gFrameLimit, gFrameUncapped): Display rate unless launcher.ini names another.
         const std::string value = backend.Setting(tpw::framerate::kLimitKey);
-        const tpw::framerate::Limit limit = tpw::framerate::ParseLimit(value);
+#ifdef TPW_PORT_FIX
+        tpw::framerate::gDefaultLimit = Feel().limit;
+#endif
+        const tpw::framerate::Limit limit = tpw::framerate::EffectiveLimit(value);
         tpw::gfx::gFrameLimit = limit.kind == tpw::framerate::LimitKind::Fixed ? limit.fps : 0;
         tpw::gfx::gFrameUncapped = limit.kind == tpw::framerate::LimitKind::Maximum;
         if (limit.kind == tpw::framerate::LimitKind::Fixed)
-            tpw::Log("frame rate limit: at most %d frames a second (the launcher's Settings)", tpw::gfx::gFrameLimit);
+            tpw::Log("frame rate limit: at most %d frames a second (%s)", tpw::gfx::gFrameLimit,
+                     value.empty() ? "the default for this screen: half its refresh rate" : "the launcher's Settings");
         else if (limit.kind == tpw::framerate::LimitKind::Maximum)
             tpw::Log("frame rate limit: Maximum, no limit and no vsync (the launcher's Settings)");
         else if (!value.empty() && value != "0" && value != "display")
@@ -2395,6 +2429,13 @@ int LauncherMain(int argc, char** argv) {
         if (!resolutionGiven && !aspectGiven) {
             namedWide = 1920;
             namedHigh = 1080;
+        }
+#else
+        // A small screen or a Steam Deck starts at the screen's own size unless the player supplied a size or aspect; a size
+        // saved from the options panel replaces it in ResolutionOverrideWorld::Initialise.
+        if (!resolutionGiven && !aspectGiven && Feel().size.wide > 0) {
+            namedWide = Feel().size.wide;
+            namedHigh = Feel().size.high;
         }
 #endif
         if (namedWide > 0 && (limit <= 0 || (namedWide <= limit && namedHigh <= limit))) {
