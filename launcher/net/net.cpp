@@ -8,7 +8,7 @@
 namespace tpw::net {
 
 namespace {
-const char* const kRepoPage = "https://github.com/ThemeParkWorldDecomp/tpw-port";
+const char* const kRepoPage = "https://github.com/thrillhaven/thrillhaven";
 const char* const kOnlinePointerUrl = "https://raw.githubusercontent.com/ThemeParkWorldDecomp/tpw-port/main/online.txt";
 constexpr size_t kMaxOutput = 64 * 1024;
 

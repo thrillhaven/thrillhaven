@@ -46,12 +46,12 @@ void CheckEq(const std::string& got, const std::string& want, const std::string&
 
 // This program as curl: TPW_NET_FAKE names the answer. Also as any program process.h starts (TestProcessFolder).
 int FakeCurl(const std::string& mode, int argc, char** argv) {
-    if (mode == "release") std::printf("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v9.8.7");
-    else if (mode == "older") std::printf("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.1");
-    else if (mode == "none") std::printf("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases");
+    if (mode == "release") std::printf("302 https://github.com/thrillhaven/thrillhaven/releases/tag/v9.8.7");
+    else if (mode == "older") std::printf("302 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.1");
+    else if (mode == "none") std::printf("302 https://github.com/thrillhaven/thrillhaven/releases");
     else if (mode == "portal") std::printf("200 ");
     else if (mode == "elsewhere") std::printf("302 https://portal.example/login?next=github.com");
-    else if (mode == "beta") std::printf("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v1.2.3-beta");
+    else if (mode == "beta") std::printf("302 https://github.com/thrillhaven/thrillhaven/releases/tag/v1.2.3-beta");
     else if (mode == "html") std::printf("<html><body>Sign in to the hotel's wifi</body></html>");
     else if (mode == "fail") return 22;
     else if (mode == "pointer") std::printf("# the online server\nserver=192.0.2.7\n");
@@ -152,24 +152,24 @@ void Settle(ui::Updater& updater) {
 
 void TestParsers() {
     using net::ParseLatestRelease;
-    net::Release r = ParseLatestRelease("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3");
+    net::Release r = ParseLatestRelease("302 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3");
     Check(r.answered && r.version == "0.0.3", "a release tag is an answer");
-    r = ParseLatestRelease("302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases\n");
+    r = ParseLatestRelease("302 https://github.com/thrillhaven/thrillhaven/releases\n");
     Check(r.answered && r.version.empty(), "no release yet is an answer, with no version");
-    for (const char* junk : {"", "200 ", "200 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3",
-                             "301 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3",
-                             "302 http://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3",
+    for (const char* junk : {"", "200 ", "200 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3",
+                             "301 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3",
+                             "302 http://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3",
                              "302 https://github.com/Someone/tpw-port/releases/tag/v0.0.3",
-                             "302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0",
-                             "302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3x",
-                             "302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/0.0.3",
-                             "302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.3/",
-                             "302 https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v1234567.0.0",
+                             "302 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0",
+                             "302 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3x",
+                             "302 https://github.com/thrillhaven/thrillhaven/releases/tag/0.0.3",
+                             "302 https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.3/",
+                             "302 https://github.com/thrillhaven/thrillhaven/releases/tag/v1234567.0.0",
                              "302 https://github.com/login", "<html>"}) {
         r = ParseLatestRelease(junk);
         Check(!r.answered && !r.why.empty(), std::string("junk is no answer: \"") + junk + "\"");
     }
-    Check(net::ReleasePageUrl("0.0.4") == "https://github.com/ThemeParkWorldDecomp/tpw-port/releases/tag/v0.0.4",
+    Check(net::ReleasePageUrl("0.0.4") == "https://github.com/thrillhaven/thrillhaven/releases/tag/v0.0.4",
           "the release page");
 }
 

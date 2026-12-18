@@ -72,7 +72,7 @@ std::vector<MadeWith> MadeWithRows(const Text& text) {
                                 "unchanged. FFmpeg is licensed under the GNU Lesser General Public License, version 2.1 "
                                 "or later, whose text follows. The program's complete source, with the FFmpeg source it "
                                 "was built from (third_party/ffmpeg) and the build files to build it again with a changed "
-                                "FFmpeg, is published with every release at github.com/ThemeParkWorldDecomp/tpw-port.\n\n") +
+                                "FFmpeg, is published with every release at github.com/thrillhaven/thrillhaven.\n\n") +
                         kLgpl});
 #endif
     return rows;
@@ -85,7 +85,7 @@ MadeWith PortLicense() {
             "as published by the Free Software Foundation, either version 3 of the License, or (at your option) any "
             "later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without "
             "even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The license's full text "
-            "is the LICENSE file of the source, at github.com/ThemeParkWorldDecomp/tpw-port, and at gnu.org/licenses. "
+            "is the LICENSE file of the source, at github.com/thrillhaven/thrillhaven, and at gnu.org/licenses. "
             "It does not cover the original game's code or data, which belong to Electronic Arts: none of the game's "
             "data comes with the launcher, which plays your own copy of the game."};
 }

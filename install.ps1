@@ -1,7 +1,7 @@
 # Installs or updates the STP/TPW Launcher (tpw-port) on Windows. It downloads the source and compiles it here.
 #
-#   irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1))) -Dev
+#   irm https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.ps1))) -Dev
 #
 # The second line is how to pass options through a download. The launcher's updater runs the file itself:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Update -Stage
@@ -216,8 +216,8 @@ $TpwInstallCode = @(& {
     function Show-Usage {
         Write-Host 'Installs or updates the STP/TPW Launcher, compiled on this PC from its source.'
         Write-Host ''
-        Write-Host '  irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1 | iex'
-        Write-Host '  & ([scriptblock]::Create((irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1))) -Dev'
+        Write-Host '  irm https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.ps1 | iex'
+        Write-Host '  & ([scriptblock]::Create((irm https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.ps1))) -Dev'
         Write-Host ''
         Write-Host 'Options:'
         Write-Host '  -Dev             follow main (the next version, still being made) instead of the newest release'
@@ -800,7 +800,7 @@ $TpwInstallCode = @(& {
         foreach ($l in $tail) { Write-UiText ('      ' + $l) 'Dim' }
         Write-Host ''
         Write-Host "  The whole output is in $(ConvertTo-Tilde $Log) (it holds nothing personal)."
-        Write-Host '  Please attach it to a bug report: https://github.com/ThemeParkWorldDecomp/tpw-port/issues'
+        Write-Host '  Please attach it to a bug report: https://github.com/thrillhaven/thrillhaven/issues'
         Write-Host '  Run the line again with -Plain to see everything.'
     }
 
@@ -1259,7 +1259,7 @@ $TpwInstallCode = @(& {
             }
             Say 'No release has been published yet, so there is nothing to install by default.'
             Say 'To try the version that is being made (it can have bugs), run this with -Dev:'
-            Say '  & ([scriptblock]::Create((irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1))) -Dev'
+            Say '  & ([scriptblock]::Create((irm https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.ps1))) -Dev'
             if ($St.GitFetched) { Say "Nothing else was changed (Git was fetched into $(Join-Path $Dir 'tools\MinGit'))." } else { Say 'Nothing was changed.' }
             Fail 'No release has been published yet. Use -Dev to install the development version.'
         }

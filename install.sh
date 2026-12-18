@@ -3,8 +3,8 @@
 # Installs or updates the STP/TPW Launcher (tpw-port) on a Mac or on Linux. It downloads the source and compiles it
 # here.
 #
-#   curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --dev
+#   curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --dev
 #
 # Options (install.ps1 takes the same ones as -Dev, -Dir and so on): see usage below.
 #
@@ -190,8 +190,8 @@ usage() {
     cat <<'EOF'
 Installs or updates the STP/TPW Launcher, compiled on this Mac from its source.
 
-  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh
-  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --dev
+  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh
+  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --dev
 
 Options:
   --dev                 follow main (the next version, still being made) instead of the newest release
@@ -220,9 +220,9 @@ linux_usage() {
     cat <<'EOF'
 Installs or updates the STP/TPW Launcher, compiled on this computer from its source.
 
-  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh
-  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --dev
-  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --flatpak
+  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh
+  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --dev
+  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --flatpak
 
 Options:
   --dev                 follow main (the next version, still being made) instead of the newest release
@@ -867,7 +867,7 @@ ui_log_tail() {
         printf '      %s%s%s\n' "$DIM" "$_l" "$RST"
     done
     printf '\n  The whole output is in %s (it holds nothing personal).\n' "$(tilde "$LOG")"
-    printf '  Please attach it to a bug report: https://github.com/ThemeParkWorldDecomp/tpw-port/issues\n'
+    printf '  Please attach it to a bug report: https://github.com/thrillhaven/thrillhaven/issues\n'
     printf '  Run the line again with --plain to see everything.\n'
 }
 
@@ -1188,7 +1188,7 @@ linux_compiler() { # [after]
             break
         fi
     done
-    _line="curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh |"
+    _line="curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh |"
     UI_FAIL_TEXT="the C++ compiler is $_kind $_major; the build needs GCC 13 or clang 18"
     say "The build needs a C++ compiler of GCC 13 or clang 18, or newer, and $_from is $_kind $_major."
     if [ -n "$_other" ]; then
@@ -1446,7 +1446,7 @@ pick_target() {
         fi
         say "No release has been published yet, so there is nothing to install by default."
         say "To try the version that is being made (it can have bugs), run the same command with --dev:"
-        say "  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --dev"
+        say "  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --dev"
         say "Nothing was changed."
         die "No release has been published yet. Use --dev to install the development version."
     fi
@@ -1889,7 +1889,7 @@ if [ "$1" = uninstall ]; then
     shift
     if [ ! -f "$dir/source/install.sh" ]; then
         echo "themepark: there is no installer in $dir/source. This line removes the install:" >&2
-        echo "  curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --uninstall --dir \"$dir\"" >&2
+        echo "  curl -fsSL https://github.com/thrillhaven/thrillhaven/releases/latest/download/install.sh | sh -s -- --uninstall --dir \"$dir\"" >&2
         exit 1
     fi
     cd / || exit 1

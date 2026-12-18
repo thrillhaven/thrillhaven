@@ -183,7 +183,7 @@ How each system does it:
   else changes it. The one-line installers (install.sh and install.ps1, attached to every release) build the newest
   release too. Pull requests target main, never stable.
 - To work on main or test it, install it with the installer's `--dev` (`-Dev` on Windows), which builds main and updates
-  to the newest main, or clone main by hand: `git clone --recurse-submodules https://github.com/ThemeParkWorldDecomp/tpw-port.git`, then the README's
+  to the newest main, or clone main by hand: `git clone --recurse-submodules https://github.com/thrillhaven/thrillhaven.git`, then the README's
   building steps. A change to an installer is tested on every system it runs on (install.sh on Macs and on Linux,
   install.ps1 on Windows; .github/workflows/installer.yml and installer-broad.yml run them on each), and keeps its
   contract (the comment at the top of each script): the launcher's updater reads its output.

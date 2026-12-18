@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check first that you run the newest release (https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest): a fix comes in the next version,
+        Check first that you run the newest release (https://github.com/thrillhaven/thrillhaven/releases): a fix comes in the next version,
         never in a release already out.
   - type: input
     id: version

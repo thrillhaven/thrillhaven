@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 
 final class AndroidUpdates {
-    static final String RELEASES = "https://github.com/ThemeParkWorldDecomp/tpw-port/releases";
-    private static final String API = "https://api.github.com/repos/ThemeParkWorldDecomp/tpw-port/releases";
+    static final String RELEASES = "https://github.com/thrillhaven/thrillhaven/releases";
+    private static final String API = "https://api.github.com/repos/thrillhaven/thrillhaven/releases";
     private static final String ONLINE = "https://raw.githubusercontent.com/ThemeParkWorldDecomp/tpw-port/main/online.txt";
     private static final Pattern VERSION = Pattern.compile("(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(-.+)?");
     private static final Pattern APK_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*\\.apk");
