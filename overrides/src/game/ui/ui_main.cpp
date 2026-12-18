@@ -42,6 +42,7 @@
 #include "platform/upixels.h"
 // TPW_PORT_FIX wasd-camera gPortWasdCamera/PortWasdCameraKey | Mac: no such header | Port: include/port_wasd.h, the fix's own header (tpw-port only) | Why: the fix's code in this file
 #include "port_wasd.h"
+#include "PortNotificationText.h"
 #include "Quickload.h"
 #include "RideDB.h"
 #include "rsse.h"
@@ -1776,6 +1777,28 @@ void InitialiseCOLOURCursors() {
 
 uint32_t LbTimeClockTickFunction::tickyticky() { return LbTime_GetClock(); }
 
+// TPW_PORT_FIX notiftext PortInitHelpText/PortInitTagPanel | Mac: InitHelpText and InitTagPanel alone | Port: the tooltip's window is made while the font scale is the Message text size's (its height is one line of that text), and the tooltip's and the message panel's text objects are told apart (include/PortNotificationText.h) | Why: only those two texts are drawn larger; with the scale at 1 both calls are the original's
+static void PortInitHelpText() {
+    tpw::notif::Forget(tpw::notif::Slot::kTooltip);
+    {
+        tpw::notif::FontScaleScope larger(gPortNotificationTextScale);
+        InitHelpText();
+    }
+    if (gUIHelpWindow.mHelpWindow != nullptr)
+        tpw::notif::Mark(tpw::notif::Slot::kTooltip, static_cast<InterfaceTextObjectSprite*>(gUIHelpWindow.mHelpWindow->mClientDrawObject));
+}
+// The message panel's text is the tag panel's child 0x10d32 (InitTagPanel).
+static void PortInitTagPanel() {
+    InitTagPanel();
+    InterfaceWindow* text = gTagPanel != nullptr ? gTagPanel->GetWindow(0x10d32) : nullptr;
+    if (text != nullptr)
+        tpw::notif::Mark(tpw::notif::Slot::kMessagePanel, static_cast<InterfaceTextObjectSprite*>(text->mClientDrawObject));
+}
+static void PortDeInitTagPanel() {
+    DeInitTagPanel();
+    tpw::notif::Forget(tpw::notif::Slot::kMessagePanel);
+}
+
 // Starts the interface: the title text object (made once), the debug font, the UI system
 // and its callbacks, the string heap, the UI's heap, the cursors, then every mesh of the
 // interface, the title text's style, the help text.
@@ -1810,7 +1833,7 @@ void InitGeneralUI() {
     change.mText = &style;
     style.mF05 = 1;
     gTitleText->Change(0xc00, &change);
-    InitHelpText();
+    PortInitHelpText();
 }
 
 // Three windows the end of the interface deletes. Nothing translated sets them (original names unknown).
@@ -1845,7 +1868,7 @@ static void UseInterfaceSize(bool on) {
     if (!UI_UseInterfaceSize(on) || gUIHelpWindow.mHelpWindow == nullptr) return;
     const bool enabled = gUIHelpWindow.mEnabled != 0;
     delete gUIHelpWindow.mHelpWindow;   // message 0x14 forgets it (CUIHelpWindow::DeInit)
-    InitHelpText();
+    PortInitHelpText();
     if (enabled) UI_EnableHelpText();
 }
 
@@ -1916,7 +1939,7 @@ void InitGameUI() {
     InitControlPanel();
     InitStaffPanel();
     InitCashPanel();
-    InitTagPanel();
+    PortInitTagPanel();
     InitCoasterPanel();
     gUIPanelWindow = nullptr;
     UIMain_DecideKbCapture();
@@ -1931,7 +1954,7 @@ void DeInitGameUI() {
     DeInitControlPanel();
     DeInitStaffPanel();
     DeInitCashPanel();
-    DeInitTagPanel();
+    PortDeInitTagPanel();
     DeInitCoasterPanel();
     UI_SendMessage(gGameWindow, 4, 0, 0);
     UI_SendMessage(gFirstPersonWindow, 4, 0, 0);

@@ -20,6 +20,7 @@
 #include "online.h"
 #include "platform/arena.h"
 #include "platform/msl.h"
+#include "PortNotificationText.h"
 #include "platform/samsutils.h"
 #include "Ptr32.h"
 #include "SamsUtilities_UVersion_Dtor_UVersion_2.h"
@@ -96,6 +97,17 @@ void InterfaceTextObjectSprite::UpdateTextures(char16_t* text) {
         const TbColour white = MakeColour(0xff, 0xff, 0xff, 0xff, index);
         gText.mRenderParams.UseReColour(white);
     }
+    // TPW_PORT_FIX notiftext InterfaceTextObjectSprite::UpdateTextures | Mac: every text object draws at its font's size | Port: the message panel's and the tooltip's text (include/PortNotificationText.h) is laid out gPortNotificationTextScale times larger, and drawn so only when that layout fits the window; else, and with the scale at 1, as the original | Why: that text was too small to read on a handheld screen
+    float notificationScale = tpw::notif::ScaleFor(this);
+    if (notificationScale != 1.0f) {
+        tpw::notif::FontScaleScope larger(notificationScale);
+        TbRect used = {0, 0, 0, 0};
+        const TbRect measureBox = {box.mLeft, box.mTop, box.mRight, box.mBottom};
+        mFormatter.Measure(measureBox, UIMain_ConvertString(text), gText.mRenderParams, &used);
+        if (!tpw::notif::Fits(used.right - used.left, used.bottom - used.top, box.mRight - box.mLeft, box.mBottom - box.mTop))
+            notificationScale = 1.0f;
+    }
+    tpw::notif::FontScaleScope notificationText(notificationScale);
     PrepareSurface(*this, area);
     const TbRect rect = {box.mLeft, box.mTop, box.mRight, box.mBottom};
     mFormatter.Draw(rect, UIMain_ConvertString(text), gText.mRenderParams, &bounds);
