@@ -108,6 +108,8 @@ struct Settings {
     int deadZonePercent = kDeadZoneDefault;    // kDeadZoneMin..kDeadZoneMax
     bool triggersClick = true;
     Action slots[4] = {Action::LeftClick, Action::Cancel, Action::Map, Action::Keyboard};   // A, B, X, Y
+    bool snapToButtons = true;                          // the pointer settles on buttons (only ever while a controller is in use)
+    SnapStrength snapStrength = kSnapStrengthDefault;
 };
 
 // Reads the settings through `get` (launcher.ini's value for a key, empty when absent). Anything out of range or unknown falls

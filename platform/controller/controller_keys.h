@@ -13,6 +13,8 @@ inline constexpr const char* kTriggersKey = "controller_triggers";       // "0" 
 inline constexpr const char* kButtonKeys[4] = {"controller_button_a", "controller_button_b", "controller_button_x",
                                                "controller_button_y"};
 inline constexpr const char* kGuideSeenKey = "controller_hint_seen";     // "1" once the player has dismissed the button guide
+inline constexpr const char* kSnapKey = "controller_snap";               // "0" the pointer does not snap to buttons; absent or "1" it does
+inline constexpr const char* kSnapStrengthKey = "controller_snap_strength";   // "low", "medium" (absent) or "high"
 
 inline constexpr int kPointerSpeedMin = 1, kPointerSpeedMax = 10, kPointerSpeedDefault = 5;
 inline constexpr int kDeadZoneMin = 5, kDeadZoneMax = 40, kDeadZoneDefault = 15;   // percent of the stick's travel
@@ -23,5 +25,12 @@ inline constexpr const char* kButtonChoiceValues[] = {"click", "cancel", "map", 
 inline constexpr const char* kButtonChoiceWords[] = {"Click", "Cancel", "Map", "Keyboard", "Menu", "Pause"};
 inline constexpr std::size_t kButtonChoiceCount = sizeof kButtonChoiceValues / sizeof kButtonChoiceValues[0];
 inline constexpr const char* kButtonNames[4] = {"A", "B", "X", "Y"};
+
+// How strongly the pointer snaps to buttons (the Settings box's "Snap strength"): the value launcher.ini keeps and the word shown.
+enum class SnapStrength { Low, Medium, High };
+inline constexpr const char* kSnapStrengthValues[] = {"low", "medium", "high"};
+inline constexpr const char* kSnapStrengthWords[] = {"Low", "Medium", "High"};
+inline constexpr int kSnapStrengthCount = 3;
+inline constexpr SnapStrength kSnapStrengthDefault = SnapStrength::Medium;
 
 }  // namespace tpw::controller

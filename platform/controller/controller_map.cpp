@@ -91,6 +91,10 @@ Settings LoadSettings(const std::function<std::string(const char* key)>& get) {
         const Action chosen = ActionOf(get(kButtonKeys[slot]));
         if (chosen != Action::None) settings.slots[slot] = chosen;
     }
+    settings.snapToButtons = get(kSnapKey) != "0";
+    const std::string strength = get(kSnapStrengthKey);
+    for (int i = 0; i < kSnapStrengthCount; ++i)
+        if (strength == kSnapStrengthValues[i]) settings.snapStrength = static_cast<SnapStrength>(i);
     return settings;
 }
 

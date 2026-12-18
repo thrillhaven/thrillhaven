@@ -102,6 +102,25 @@ void TestSettings() {
     ini[kPointerSpeedKey] = "fast";
     Check(LoadSettings(get).pointerSpeed == kPointerSpeedDefault, "text where a number goes falls back");
     Check(LoadSettings({}).enabled, "no reader is the defaults");
+    // The snapping pointer: on and Medium when launcher.ini says nothing; the two keys round-trip; anything else is the default.
+    ini.clear();
+    s = LoadSettings(get);
+    Check(s.snapToButtons && s.snapStrength == SnapStrength::Medium, "an empty launcher.ini: snap on, Medium");
+    ini[kSnapKey] = "0";
+    ini[kSnapStrengthKey] = "high";
+    s = LoadSettings(get);
+    Check(!s.snapToButtons && s.snapStrength == SnapStrength::High, "snap off and High are read");
+    ini[kSnapKey] = "1";
+    ini[kSnapStrengthKey] = "low";
+    s = LoadSettings(get);
+    Check(s.snapToButtons && s.snapStrength == SnapStrength::Low, "snap on and Low are read");
+    ini[kSnapStrengthKey] = "ludicrous";
+    Check(LoadSettings(get).snapStrength == SnapStrength::Medium, "an unknown strength is Medium");
+    for (int i = 0; i < kSnapStrengthCount; ++i) {
+        ini[kSnapStrengthKey] = kSnapStrengthValues[i];
+        Check(LoadSettings(get).snapStrength == static_cast<SnapStrength>(i), "every strength value round-trips");
+        Check(std::string(kSnapStrengthWords[i]).find("\xE2\x80") == std::string::npos && !std::string(kSnapStrengthWords[i]).empty(), "the strength words are plain");
+    }
 
     // The words the Settings box offers and the values launcher.ini keeps are the same list.
     for (std::size_t i = 0; i < kButtonChoiceCount; ++i)
