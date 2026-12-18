@@ -82,20 +82,35 @@ void Run(Recorder& game, int passes = 10) {
 
 // ---- pushing SDL's own gamepad events ----
 
+// A test can run on a scripted clock: time then moves only when the script says (AdvanceMs), so the 60 ms echo window and the 250 ms
+// dwell never depend on how fast or loaded the machine is.
+bool gScriptedClock = false;
+std::uint64_t gFakeNs = 0;
+std::uint64_t NowNs() { return gScriptedClock ? gFakeNs : SDL_GetTicksNS(); }
+[[maybe_unused]] void AdvanceMs(std::uint64_t ms) {
+    if (gScriptedClock) gFakeNs += ms * SDL_NS_PER_MS;
+    else SDL_Delay(static_cast<Uint32>(ms));
+}
+[[maybe_unused]] void UseScriptedClock() {
+    gScriptedClock = true;
+    gFakeNs = 1000ull * SDL_NS_PER_SECOND;
+    ctl::gClockNs = [] { return gFakeNs; };
+}
+
 constexpr SDL_JoystickID kPad = 77;
 
 void PushPadAdded(SDL_JoystickID id = kPad) {
     SDL_Event event{};
     event.type = SDL_EVENT_GAMEPAD_ADDED;
     event.gdevice.which = id;
-    event.gdevice.timestamp = SDL_GetTicksNS();
+    event.gdevice.timestamp = NowNs();
     SDL_PushEvent(&event);
 }
 void PushPadRemoved(SDL_JoystickID id = kPad) {
     SDL_Event event{};
     event.type = SDL_EVENT_GAMEPAD_REMOVED;
     event.gdevice.which = id;
-    event.gdevice.timestamp = SDL_GetTicksNS();
+    event.gdevice.timestamp = NowNs();
     SDL_PushEvent(&event);
 }
 void PushButton(SDL_GamepadButton button, bool down, SDL_JoystickID id = kPad) {
@@ -104,7 +119,7 @@ void PushButton(SDL_GamepadButton button, bool down, SDL_JoystickID id = kPad) {
     event.gbutton.which = id;
     event.gbutton.button = button;
     event.gbutton.down = down;
-    event.gbutton.timestamp = SDL_GetTicksNS();
+    event.gbutton.timestamp = NowNs();
     SDL_PushEvent(&event);
 }
 void PushAxis(SDL_GamepadAxis axis, int value, SDL_JoystickID id = kPad) {
@@ -113,13 +128,13 @@ void PushAxis(SDL_GamepadAxis axis, int value, SDL_JoystickID id = kPad) {
     event.gaxis.which = id;
     event.gaxis.axis = axis;
     event.gaxis.value = static_cast<Sint16>(value);
-    event.gaxis.timestamp = SDL_GetTicksNS();
+    event.gaxis.timestamp = NowNs();
     SDL_PushEvent(&event);
 }
 void PushMouse(SDL_EventType type, SDL_MouseID id, float x, float y, float xrel = 0) {
     SDL_Event event{};
     event.type = type;
-    event.common.timestamp = SDL_GetTicksNS();
+    event.common.timestamp = NowNs();
     if (type == SDL_EVENT_MOUSE_MOTION) {
         event.motion.windowID = SDL_GetWindowID(window);
         event.motion.which = id;
@@ -156,6 +171,8 @@ void ResetWorld() {
     ctl::gGuideSeen = [] { ++guideSeenCalls; };
     ctl::gLogSink = [](const std::string& line) { logLines.push_back(line); };
     ctl::gSnapWorld = nullptr;
+    ctl::gUiKey = nullptr;
+    if (gScriptedClock) UseScriptedClock();
     ctl::gLogOn = false;
     ctl::Source().Reset();
     tpw::touch::OverlayState& overlay = tpw::touch::Overlay();
@@ -197,7 +214,7 @@ using tpw::touch::KeyTable;
 void RunScript(Recorder& game, std::initializer_list<std::pair<int, std::function<void()>>> script, int passes = 10, int delayMs = 0) {
     std::vector<std::pair<int, std::function<void()>>> steps(script);
     game.onPass = [steps, delayMs](int pass) {
-        if (delayMs > 0) SDL_Delay(delayMs);
+        if (delayMs > 0) AdvanceMs(static_cast<std::uint64_t>(delayMs));
         for (const auto& step : steps)
             if (step.first == pass) step.second();
     };
@@ -207,7 +224,7 @@ void RunScript(Recorder& game, std::initializer_list<std::pair<int, std::functio
 [[maybe_unused]] void PushKey(SDL_Keycode key, bool down) {
     SDL_Event event{};
     event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-    event.key.timestamp = SDL_GetTicksNS();
+    event.key.timestamp = NowNs();
     event.key.windowID = SDL_GetWindowID(window);
     event.key.key = key;
     event.key.down = down;
@@ -216,7 +233,7 @@ void RunScript(Recorder& game, std::initializer_list<std::pair<int, std::functio
 [[maybe_unused]] void PushWheel(float y) {
     SDL_Event event{};
     event.type = SDL_EVENT_MOUSE_WHEEL;
-    event.common.timestamp = SDL_GetTicksNS();
+    event.common.timestamp = NowNs();
     event.wheel.windowID = SDL_GetWindowID(window);
     event.wheel.y = y;
     event.wheel.which = 1;

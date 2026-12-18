@@ -294,7 +294,7 @@ void TestKeyboardAndMouseTakesOver() {
         RunScript(g, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, kStartX, kStartY, 5); PushPadAdded(); }},
                       {3, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767); }},
                       {5, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 0); }},
-                      {9, [&] { inUseBefore = ctl::ControllerInUse(); c.push(); }},
+                      {9, [&] { inUseBefore = ctl::ControllerInUse(); AdvanceMs(300); c.push(); }},
                       {10, [&] { after = Digest(tpw::touch::Overlay()); inUseAfter = ctl::ControllerInUse(); }}}, 12, kPassMs);
         const std::string label = std::string(c.name) + (c.hands ? " hands the display back to the keyboard and mouse" : " does not");
         // (A nudge still moves the real pointer, so the snapped button is let go; the display stays the controller's.)
@@ -310,7 +310,7 @@ void TestKeyboardAndMouseTakesOver() {
     RunScript(quick, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, kStartX, kStartY, 5); PushPadAdded(); }},
                       {3, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767); }},
                       {5, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 0); }},
-                      {9, [] { SDL_Delay(300); PushKey(SDLK_A, true); }},
+                      {9, [] { AdvanceMs(300); PushKey(SDLK_A, true); }},
                       {10, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767); }},   // inside the dwell after the key
                       {11, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 0); }},
                       {13, [&] { ringQuick = Digest(tpw::touch::Overlay()); backInUse = ctl::ControllerInUse(); }}}, 15, kPassMs);
@@ -324,8 +324,8 @@ void TestKeyboardAndMouseTakesOver() {
     RunScript(back, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, kStartX, kStartY, 5); PushPadAdded(); }},
                      {3, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767); }},
                      {5, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 0); }},
-                     {9, [] { SDL_Delay(300); PushKey(SDLK_A, true); }},
-                     {11, [] { SDL_Delay(300); PushMouse(SDL_EVENT_MOUSE_MOTION, 1, kStartX, kStartY, 20); }},
+                     {9, [] { AdvanceMs(300); PushKey(SDLK_A, true); }},
+                     {11, [] { AdvanceMs(300); PushMouse(SDL_EVENT_MOUSE_MOTION, 1, kStartX, kStartY, 20); }},
                      {13, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767); }},
                      {15, [] { PushAxis(SDL_GAMEPAD_AXIS_LEFTX, 0); }},
                      {21, [&] { ringBack = Digest(tpw::touch::Overlay()); }}}, 23, kPassMs);
@@ -370,10 +370,366 @@ void TestIdentityLine() {
     Check(identityLines == 1 && logLines.empty(), "one identity line a pad, and none with no pad");
 }
 
+
+// ---- round a panel, a dialog and the lobby ----
+
+// What the fake game says: the controls (and the open panel's own), whether a panel or the lobby is up, and the keys it was sent.
+struct FakeWorld {
+    std::vector<ctl::SnapTarget> targets, panel;
+    bool uiOpen = false, lobby = false;
+    ctl::SnapBlock block = ctl::SnapBlock::None;
+};
+FakeWorld gWorld;
+std::vector<ctl::UiKey> gUiKeys;
+
+void UseWorld(const FakeWorld& world) {
+    gWorld = world;
+    gAsked = 0;
+    gUiKeys.clear();
+    ctl::gSnapWorld = [](ctl::SnapWorld& out) {
+        ++gAsked;
+        out.block = gWorld.block;
+        out.uiOpen = gWorld.uiOpen;
+        out.lobby = gWorld.lobby;
+        if (out.needTargets) {
+            out.targets = gWorld.targets;
+            out.panel = gWorld.panel;
+        }
+        return true;
+    };
+    ctl::gUiKey = [](ctl::UiKey key) { gUiKeys.push_back(key); };
+}
+
+// Three buttons in a row: centres (90,115), (190,115), (290,115).
+std::vector<ctl::SnapTarget> Row3() { return {Button(1, 60, 100, 60, 30), Button(2, 160, 100, 60, 30), Button(3, 260, 100, 60, 30)}; }
+constexpr float kRowY = 115;
+
+int CountWheel(const Recorder& game) { return Count(game.log, "wheel"); }
+bool Mentions(const Recorder& game, const std::string& point, const char* prefix) {
+    for (const std::string& line : game.log)
+        if (line.rfind(prefix, 0) == 0 && PointOf(line) == point) return true;
+    return false;
+}
+bool RingIs(const char* box) { return Digest(tpw::touch::Overlay()).find(box) != std::string::npos; }
+
+void TestDpadStepsInAPanel() {
+    const std::string one = Named(90, kRowY), two = Named(190, kRowY), three = Named(290, kRowY);
+    ResetWorld();
+    ctl::gLogOn = true;
+    FakeWorld world;
+    world.uiOpen = true;
+    world.targets = Row3();
+    UseWorld(world);
+    Recorder game;
+    std::string afterFirst, afterSecond, afterEdge, afterBack;
+    RunScript(game, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                     {5, [&] { afterFirst = Digest(tpw::touch::Overlay()); PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {6, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                     {7, [&] { afterSecond = Digest(tpw::touch::Overlay()); PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {8, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                     {9, [&] { afterEdge = Digest(tpw::touch::Overlay()); PushButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT, true); }},
+                     {10, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false); }},
+                     {11, [&] { afterBack = Digest(tpw::touch::Overlay()); }}}, 13, kPassMs);
+    Check(afterFirst.find("ring=1") != std::string::npos && afterFirst.find("box=160.0,100.0,220.0,130.0") != std::string::npos,
+          "in a panel the D-pad steps to the next button: the ring is on it");
+    Check(afterSecond.find("box=260.0,100.0,320.0,130.0") != std::string::npos, "and the next");
+    Check(afterEdge.find("box=260.0,100.0,320.0,130.0") != std::string::npos && HasLog("dpad: nothing right"), "at the end of the row it stays, and the log says so");
+    Check(afterBack.find("box=160.0,100.0,220.0,130.0") != std::string::npos, "left goes back");
+    Check(Mentions(game, two, "move") && Mentions(game, three, "move") && CountWheel(game) == 0 && keys.empty(), "the pointer moved to each centre and nothing zoomed or turned");
+    (void)one;
+
+    // Held: it repeats after 350 ms.
+    ResetWorld();
+    UseWorld(world);
+    Recorder held;
+    std::string heldRing;
+    RunScript(held, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {5, [&] { heldRing = Digest(tpw::touch::Overlay()); }},
+                     {15, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                     {17, [&] { }}}, 18, kPassMs);
+    Check(heldRing.find("box=160.0,100.0,220.0,130.0") != std::string::npos, "held: first the next button");
+    Check(RingIs("box=260.0,100.0,320.0,130.0"), "held longer: it repeats to the one after");
+
+    // The pad's A then clicks the centre of the button it stepped to.
+    ResetWorld();
+    UseWorld(world);
+    Recorder click;
+    RunScript(click, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                      {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                      {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                      {6, [] { PushButton(SDL_GAMEPAD_BUTTON_SOUTH, true); }},
+                      {8, [] { PushButton(SDL_GAMEPAD_BUTTON_SOUTH, false); }}}, 11, kPassMs);
+    Check(Mentions(click, two, "down 0"), "A after a step clicks the stepped-to button's centre");
+
+    // Text entry: stepping still works while a text box has the keys.
+    ResetWorld();
+    FakeWorld typing = world;
+    typing.block = ctl::SnapBlock::Typing;
+    UseWorld(typing);
+    Recorder type;
+    std::string typingRing;
+    RunScript(type, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }},
+                     {7, [&] { typingRing = Digest(tpw::touch::Overlay()); }}}, 9, kPassMs);
+    Check(typingRing.find("ring=1") != std::string::npos && Mentions(type, two, "move"), "while a text box has the keys the D-pad still steps between the buttons, and the ring stays");
+
+    // Not while placing, or while A holds the pointer: the D-pad keeps its old job.
+    for (const bool placing : {true, false}) {
+        ResetWorld();
+        FakeWorld blocked = world;
+        if (placing) blocked.block = ctl::SnapBlock::ToolArmed;
+        UseWorld(blocked);
+        Recorder old;
+        RunScript(old, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                        {3, [placing] { if (!placing) PushButton(SDL_GAMEPAD_BUTTON_SOUTH, true); PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, true); }},
+                        {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, false); }},
+                        {6, [placing] { if (!placing) PushButton(SDL_GAMEPAD_BUTTON_SOUTH, false); }}}, 9, kPassMs);
+        Check(CountWheel(old) >= 1 && !Mentions(old, two, "move"), placing ? "placing: the D-pad up still zooms" : "A held (a drag): the D-pad up still zooms");
+    }
+
+    // The snap setting off: the pointer keeps its old D-pad.
+    ResetWorld();
+    ctl::gSettings.snapToButtons = false;
+    UseWorld(world);
+    Recorder snapOff;
+    RunScript(snapOff, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                        {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, true); }},
+                        {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, false); }}}, 7, kPassMs);
+    Check(CountWheel(snapOff) >= 1 && !Mentions(snapOff, two, "move"), "Snap pointer to buttons off: the D-pad zooms as before");
+}
+
+void TestDpadInTheBarePark() {
+    ResetWorld();
+    FakeWorld world;   // nothing open
+    world.targets = Row3();
+    UseWorld(world);
+    Recorder game;
+    RunScript(game, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, false); PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {6, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); }}}, 9, kPassMs);
+    const auto turned = [&] {
+        for (const KeyCall& call : keys)
+            if (call.phase == ctl::KeyPhase::Down) return true;
+        return false;
+    }();
+    Check(CountWheel(game) >= 1 && turned && gUiKeys.empty(), "no panel open: the D-pad up zooms and the right turns the camera, as before");
+}
+
+void TestBClosesAPanel() {
+    ResetWorld();
+    FakeWorld world;
+    world.uiOpen = true;
+    world.targets = Row3();
+    UseWorld(world);
+    Recorder game;
+    RunScript(game, {{1, [] { PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }}}, 7, kPassMs);
+    Check(gUiKeys.size() == 1 && gUiKeys[0] == ctl::UiKey::Escape && keys.empty(), "B with a panel or dialog open sends Escape to the interface and not the game's Cancel key");
+
+    for (const char* what : {"nothing open", "placing"}) {
+        ResetWorld();
+        FakeWorld other;
+        other.uiOpen = what[0] == 'p';
+        if (what[0] == 'p') other.block = ctl::SnapBlock::ToolArmed;
+        UseWorld(other);
+        Recorder old;
+        RunScript(old, {{1, [] { PushPadAdded(); }},
+                        {3, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }},
+                        {4, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }}}, 7, kPassMs);
+        Check(gUiKeys.empty() && keys.size() == 1 && keys[0].table == KeyTable::Game && keys[0].key == 27, what[0] == 'p' ? "placing: B stays the game's Cancel" : "nothing open: B stays the game's Cancel");
+    }
+
+    // B remapped to something else is not a close.
+    ResetWorld();
+    ctl::gSettings.slots[1] = ctl::Action::Map;
+    UseWorld(world);
+    Recorder remapped;
+    RunScript(remapped, {{1, [] { PushPadAdded(); }},
+                         {3, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }},
+                         {4, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }}}, 7, kPassMs);
+    Check(gUiKeys.empty() && !keys.empty(), "B set to another action does that action");
+}
+
+void TestShouldersFlipTabs() {
+    // A panel: tabs at the top, a list below.
+    FakeWorld world;
+    world.uiOpen = true;
+    ctl::SnapTarget list = Button(50, 20, 60, 300, 150);
+    list.kind = 7;
+    world.panel = {Button(1, 20, 20, 90, 24), Button(2, 120, 20, 90, 24), Button(3, 220, 20, 90, 24), list};
+    world.targets = world.panel;
+    const std::string two = Named(165, 32), three = Named(265, 32), one = Named(65, 32);
+
+    ResetWorld();
+    ctl::gLogOn = true;
+    UseWorld(world);
+    Recorder game;
+    RunScript(game, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 65, 32, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }},
+                     {7, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {8, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }},
+                     {11, [] { PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true); }},
+                     {12, [] { PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false); }},
+                     {15, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {16, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }},
+                     {19, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {20, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }}}, 24, kPassMs);
+    int downs = Count(game.log, "down 0");
+    Check(Mentions(game, two, "down 0") && Mentions(game, three, "down 0") && downs == 4, "in a panel with tabs the right shoulder clicks the next tab, and the left the one before");
+    Check(keys.empty(), "and nothing is rotated");
+    Check(HasLog("tabs: next to id=2") && HasLog("tabs: next to id=3") && HasLog("tabs: previous to id=2") && HasLog("tabs: no next tab"), "the log says which, and where the row ends");
+    (void)one;
+
+    // No tabs: a list under the pointer pages; otherwise the shoulder is still rotate.
+    FakeWorld noTabs = world;
+    noTabs.panel = {list};
+    noTabs.targets = noTabs.panel;
+    ResetWorld();
+    UseWorld(noTabs);
+    Recorder page;
+    RunScript(page, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 100, 120, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }}}, 7, kPassMs);
+    Check(CountWheel(page) == 3 && keys.empty(), "no tabs, the pointer on a list: a shoulder pages it");
+    ResetWorld();
+    UseWorld(noTabs);
+    Recorder rotate;
+    RunScript(rotate, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 380, 230, 5); PushPadAdded(); }},
+                       {3, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                       {4, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); }}}, 7, kPassMs);
+    Check(CountWheel(rotate) == 0 && !keys.empty(), "no tabs and the pointer off the list: the shoulder is the rotate key as before");
+
+    // Placing, or nothing open: rotate, untouched.
+    for (const char* what : {"placing", "nothing open"}) {
+        ResetWorld();
+        FakeWorld other = world;
+        if (what[0] == 'p') other.block = ctl::SnapBlock::ToolArmed;
+        else other.uiOpen = false;
+        UseWorld(other);
+        Recorder old;
+        RunScript(old, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 65, 32, 5); PushPadAdded(); }},
+                        {3, [] { PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true); }},
+                        {4, [] { PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false); }}}, 7, kPassMs);
+        Check(Count(old.log, "down") == 0 && keys.size() == 1 && keys[0].table == KeyTable::Game && keys[0].key == 46,
+              what[0] == 'p' ? "placing: the shoulder still rotates" : "nothing open: the shoulder still rotates");
+    }
+}
+
+void TestLobby() {
+    FakeWorld world;
+    world.lobby = true;
+    const std::string free = Named(200, 150), onButton = Named(90, kRowY);
+    ResetWorld();
+    UseWorld(world);
+    Recorder game;
+    RunScript(game, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 200, 150, 5); PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false); PushButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT, true); }},
+                     {5, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false); PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true); }},
+                     {6, [] { PushButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false); PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true); }},
+                     {7, [] { PushButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false); PushButton(SDL_GAMEPAD_BUTTON_SOUTH, true); }},
+                     {8, [] { PushButton(SDL_GAMEPAD_BUTTON_SOUTH, false); }}}, 11, kPassMs);
+    const std::vector<ctl::UiKey> want = {ctl::UiKey::Right, ctl::UiKey::Left, ctl::UiKey::Right, ctl::UiKey::Left, ctl::UiKey::Return};
+    Check(gUiKeys == want, "lobby: D-pad and shoulders go to the next and previous island, A enters one");
+    Check(Count(game.log, "down") == 0 && keys.empty(), "and nothing else came out of them: no click, no camera key");
+
+    // A on a control is a plain click.
+    FakeWorld withButton = world;
+    withButton.targets = Row3();
+    ResetWorld();
+    UseWorld(withButton);
+    Recorder click;
+    RunScript(click, {{1, [] { PushMouse(SDL_EVENT_MOUSE_MOTION, 1, 90, kRowY, 5); PushPadAdded(); }},
+                      {3, [] { PushButton(SDL_GAMEPAD_BUTTON_SOUTH, true); }},
+                      {5, [] { PushButton(SDL_GAMEPAD_BUTTON_SOUTH, false); }}}, 8, kPassMs);
+    Check(gUiKeys.empty() && Mentions(click, onButton, "down 0"), "in the lobby with the pointer on a button, A clicks it");
+    (void)free;
+
+    // Up and down are still the zoom.
+    ResetWorld();
+    UseWorld(world);
+    Recorder zoom;
+    RunScript(zoom, {{1, [] { PushPadAdded(); }},
+                     {3, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, true); }},
+                     {4, [] { PushButton(SDL_GAMEPAD_BUTTON_DPAD_UP, false); }}}, 7, kPassMs);
+    Check(gUiKeys.empty() && CountWheel(zoom) >= 1, "the D-pad up in the lobby is still the zoom");
+}
+
+// ---- keyboard and mouse: none of it ----
+
+struct Quiet {
+    std::vector<std::string> log;
+    std::vector<KeyCall> keys;
+    std::vector<ctl::UiKey> uiKeys;
+    std::string overlay;
+    int asked = 0;
+};
+
+Quiet RunPanelSession(bool layerOn, bool padAttached) {
+    ResetWorld();
+    ctl::gEnabled = layerOn;
+    FakeWorld world;
+    world.uiOpen = true;
+    world.lobby = true;
+    world.targets = Row3();
+    world.panel = Row3();
+    UseWorld(world);
+    Recorder game;
+    KeyboardAndMouseSession(game, padAttached);
+    Quiet out;
+    out.log = game.log;
+    out.keys = keys;
+    out.uiKeys = gUiKeys;
+    out.overlay = Digest(tpw::touch::Overlay());
+    out.asked = gAsked;
+    return out;
+}
+
+void TestPanelNavigationOffForKeyboardAndMouse() {
+    const Quiet off = RunPanelSession(false, false);
+    const Quiet noPad = RunPanelSession(true, false);
+    const Quiet idlePad = RunPanelSession(true, true);
+    Check(off.log.size() >= 8, "the session reaches the game (positive control)");
+    Check(off.log == noPad.log && off.log == idlePad.log, "panel, dialog and lobby open, keyboard and mouse only: identical with the layer off, on with no pad, on with an idle pad");
+    Check(off.uiKeys.empty() && noPad.uiKeys.empty() && idlePad.uiKeys.empty(), "no key is sent to the interface");
+    Check(off.keys.empty() && noPad.keys.empty() && idlePad.keys.empty(), "none to the game's key tables either");
+    Check(off.overlay == noPad.overlay && off.overlay == idlePad.overlay && off.asked == 0 && noPad.asked == 0 && idlePad.asked == 0,
+          "the display is the same and the game is never asked about its panels");
+
+    // The positive control: the same world with a pad press DOES send the interface a key.
+    ResetWorld();
+    FakeWorld world;
+    world.uiOpen = true;
+    UseWorld(world);
+    Recorder pad;
+    RunScript(pad, {{1, [] { PushPadAdded(); }}, {3, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }}, {4, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }}}, 7, kPassMs);
+    Check(gUiKeys.size() == 1, "positive control: a pad button does");
+
+    // The keyboard and mouse took over: a pad press inside the dwell is the old button, not the panel's.
+    ResetWorld();
+    UseWorld(world);
+    Recorder quick;
+    RunScript(quick, {{1, [] { PushPadAdded(); }},
+                      {3, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }},
+                      {4, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }},
+                      {6, [] { AdvanceMs(300); PushKey(SDLK_A, true); }},
+                      {7, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, true); }},
+                      {8, [] { PushButton(SDL_GAMEPAD_BUTTON_EAST, false); }}}, 10, kPassMs);
+    Check(gUiKeys.size() == 1, "a pad press right after a real key (inside the dwell) is not the panel's: the keyboard and mouse still have the display");
+}
+
 }  // namespace
 
 int main() {
     if (!SetUpWindow()) return 1;
+    UseScriptedClock();   // every timing rule here runs on the script's clock, not the machine's
 
     TestSettle();
     TestLetGo();
@@ -382,6 +738,12 @@ int main() {
     TestKeyboardAndMouseTakesOver();
     TestUnplugClears();
     TestIdentityLine();
+    TestDpadStepsInAPanel();
+    TestDpadInTheBarePark();
+    TestBClosesAPanel();
+    TestShouldersFlipTabs();
+    TestLobby();
+    TestPanelNavigationOffForKeyboardAndMouse();
 
     std::printf("controller snap run: %d passed, %d failed\n", passed, failed);
     return failed == 0 ? 0 : 1;
