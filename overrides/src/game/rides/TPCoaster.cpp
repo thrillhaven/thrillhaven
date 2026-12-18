@@ -1,5 +1,6 @@
 // TPCoaster.cpp: name proven by __sinit_TPCoaster_cpp in the main application.
 
+#include "RateLog.h"
 #include "ActionRecorder.h"
 #include "AdvisorQueue.h"
 #include "AdvisorScoring.h"
@@ -481,6 +482,13 @@ void CoasterTickPreRender() {
         if ((state & 0xc) != 0 && (state & 0x40) == 0) {
             for (uint32_t count = static_cast<uint32_t>(instance->mTrainCount); count != 0; --count) {
                 if ((train->mFlags & kTrainRunning) != 0) {
+                    if (tpw::ratelog::On() && tpw::ratelog::S().coasterBudget > 0) {
+                        --tpw::ratelog::S().coasterBudget;
+                        tpw::ratelog::Line("T\t%u\t%llx\t%.5f\t%.5f\t%.5f", tpw::ratelog::S().pass,
+                                           static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(instance) & 0xffffffu),
+                                           static_cast<double>(train->mPosition), static_cast<double>(train->mFrontSample),
+                                           static_cast<double>(train->mRearSample));
+                    }
                     HandleTrainLoading(instance, train);
                     TickTrainSounds(instance, train);
                 }

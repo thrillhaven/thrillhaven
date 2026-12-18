@@ -78,6 +78,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/PortGroundPad.h
     include/PortGroundPool.h
     include/PortLightningFlash.h
+    include/PortSmoothMotion.h
     include/PortSpriteFringe.h
     include/Ps1PickRotation.h
     include/Ps1SaveRepair.h
@@ -111,6 +112,7 @@ set(TPW_PORT_ONLY_HEADERS
     include/mobile_scale_hooks.h
     include/packed_pixel.h
     include/port_wasd.h
+    include/RateLog.h
     include/tpi_island_ring.h)
 foreach(header ${TPW_OVERRIDE_HEADERS})
   if(NOT header IN_LIST TPW_DECOMP_HEADERS AND NOT header IN_LIST TPW_PORT_ONLY_HEADERS)
@@ -525,6 +527,11 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_frame_rate_tests platform/tests/frame_rate_tests.cpp)
   target_include_directories(tpw_frame_rate_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
   add_test(NAME frame_rate COMMAND tpw_frame_rate_tests)
+  # "Smooth motion" (the port's fix smooth, include/PortSmoothMotion.h): the guests' turn step, off (the original's, bit for
+  # bit) and on (counted from one tick before the turn), across the tick loop's own timing. Header only, no game.
+  add_executable(tpw_smooth_motion_tests platform/tests/smooth_motion_tests.cpp)
+  target_include_directories(tpw_smooth_motion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/overrides/include)
+  add_test(NAME smooth_motion COMMAND tpw_smooth_motion_tests)
   # The test runs' fixed clock (TPW_FIXED_CLOCK, platform/sams_core.cpp), which is read once a run: a run of its own.
   add_test(NAME fixed_clock COMMAND tpw_platform_tests --fixed-clock)
   if(TPW_DESKTOP_TOUCH)

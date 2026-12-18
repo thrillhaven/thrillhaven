@@ -1,5 +1,6 @@
 // TPEngine.cpp: guessed name (the binary has no __sinit for this file): a contiguous range of free functions, named after what they do.
 
+#include "RateLog.h"
 #include "CBalanceTable.h"
 #include "Clock.h"
 #include "ExitErr.h"
@@ -519,7 +520,10 @@ void AnimateRides(uint32_t mode) {
             set->mFlags = flags & ~0x200000u;
             continue;
         }
-        if (set->mF14 != nullptr && (flags & 0x3000) == 0) AnimateRideSet(set, 0, 8);
+        if (set->mF14 != nullptr && (flags & 0x3000) == 0) {
+            if (tpw::ratelog::On()) ++tpw::ratelog::S().rideSetsAnimated;
+            AnimateRideSet(set, 0, 8);
+        }
         if ((set->mFlags & 0x20) != 0) HandleActiveHoardings(set, gTPGlobals.mF4014);
         set->mFlags |= 0x800000;
     }

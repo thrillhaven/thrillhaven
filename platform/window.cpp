@@ -16,6 +16,7 @@
 // (WindowTitle: Sim Theme Park or Theme Park World by edition), the close, minimise and zoom buttons, draggable and
 // resizable, the game letterboxed inside it at its own aspect ratio. The full-screen box is made with that frame from the
 // start when a real full-screen window follows, so the system's own full screen hides it and gives it back.
+#include "RateLog.h"
 #include <SDL3/SDL.h>
 #if defined(__APPLE__)
 #include <objc/message.h>
@@ -393,6 +394,7 @@ static void HoldToFrameLimit() {
 // for its next frame.
 void SwapBuffers() {
     if (!gWindowMade || !gfx::Created()) return;
+    tpw::ratelog::Present();   // spike M1: TPW_RATE_LOG, logging only
     gfx::BeginPresent();
     DrawCursorOverlay();
 #ifdef TPW_TOUCH_INPUT

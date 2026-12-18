@@ -1,5 +1,6 @@
 // BumperRide.cpp: guessed name (the binary has no __sinit for this file): a contiguous range of free functions, named after what they do.
 
+#include "RateLog.h"
 #include "Advisor.h"
 #include "AdvisorQueue.h"
 #include "AdvisorScoring.h"
@@ -1670,6 +1671,11 @@ void BMP_DrawCarsForRide(int32_t ride, float step) {
                 const float cz = ppc_fnmsubs(static_cast<float>(W_2(bump, 0x40)), negStep, static_cast<float>(W_2(bump, 0x38))) / 307.2f;
                 const float a = ((rideW * Sine4(static_cast<int32_t>(angle))) * 0.0009765625f) / 307.2f;
                 const float b = ((rideW * Sine4(static_cast<int32_t>(angle) + 0x80)) * 0.0009765625f) / 307.2f;
+                if (tpw::ratelog::On() && tpw::ratelog::S().bumperBudget > 0) {   // spike M1: logging only
+                    --tpw::ratelog::S().bumperBudget;
+                    tpw::ratelog::Line("B\t%u\t%d\t%.5f\t%.5f\t%u\t%.5f", tpw::ratelog::S().pass, ride, static_cast<double>(cx),
+                                       static_cast<double>(cz), static_cast<unsigned>(angle), static_cast<double>(s));
+                }
                 c[0].bump = bump;
                 c[0].angle = angle;
                 c[0].cx = cx;

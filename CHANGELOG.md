@@ -5,6 +5,7 @@
 ### New Features
 
 - Settings: the Frame rate limit is now a list: Display (the default, a frame for every refresh of your screen), Max (no limit, vsync off), 90, 60, 45, 40 and 30. A new Show frame rate switch puts a small frames-a-second counter over the picture, and a Smooth motion switch is there for later, greyed. The game's own pace does not change at any setting
+- Settings: Smooth motion (experimental, off by default) now works: guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. It changes only where they are drawn, never the game itself.
 
 ## 0.6.5 (2026-11-28)
 

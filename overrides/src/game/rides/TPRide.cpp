@@ -1,5 +1,6 @@
 // TPRide.cpp: name proven by __sinit_TPRide_cpp in the main application.
 
+#include "RateLog.h"
 #include "AdvisorScoring.h"
 #include "analyser.h"
 #include "BMP_InsideArea.h"
@@ -710,6 +711,18 @@ void AnimateRideCallback(tag_sM3D2Header* header) {
     if (set != nullptr) {
         ProcessRideAnim(set, 1);
         set->mFlags |= 0x200000;
+        if (tpw::ratelog::On()) {
+            auto& rs = tpw::ratelog::S();
+            ++rs.rideCallbacks;
+            if (rs.rideBudget > 0 && set->mTimeCount > 0) {
+                --rs.rideBudget;
+                const sAnimTimeControl& control = static_cast<sAnimTimeControl*>(set->mTimeControls)[0];
+                tpw::ratelog::Line("R\t%u\t%llx\t%d\t%d\t%d", rs.pass,
+                                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(set) & 0xffffffu),
+                                   static_cast<int>(control.mF14), static_cast<int>(control.mF20),
+                                   static_cast<int>(control.mF04));
+            }
+        }
     }
 }
 
