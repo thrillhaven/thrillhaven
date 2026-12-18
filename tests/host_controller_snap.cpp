@@ -313,6 +313,92 @@ void TestIdentity() {
     Check(bare.find("a gamepad") != std::string::npos && bare.find("0000:0000") != std::string::npos, "a pad with no name or ids still reads");
 }
 
+
+// ---- D-pad stepping and tabs ----
+
+// A 3 x 3 grid of 40 x 20 buttons, 60 apart across and 40 down; id = 10 * row + column (rows and columns from 1).
+std::vector<SnapTarget> Grid() {
+    std::vector<SnapTarget> grid;
+    for (int row = 1; row <= 3; ++row)
+        for (int column = 1; column <= 3; ++column) grid.push_back(Button(10 * row + column, 100.0f + 60.0f * column, 100.0f + 40.0f * row, 40, 20));
+    return grid;
+}
+int IdOf(const std::vector<SnapTarget>& targets, int index) { return index < 0 ? -1 : targets[static_cast<std::size_t>(index)].id; }
+
+void TestStepFocus() {
+    const std::vector<SnapTarget> grid = Grid();
+    const Direction directions[] = {Direction::Up, Direction::Down, Direction::Left, Direction::Right};
+    bool every = true;
+    for (int row = 1; row <= 3; ++row)
+        for (int column = 1; column <= 3; ++column) {
+            const SnapTarget& from = grid[static_cast<std::size_t>((row - 1) * 3 + column - 1)];
+            for (const Direction direction : directions) {
+                int wantRow = row, wantColumn = column;
+                if (direction == Direction::Up) --wantRow;
+                if (direction == Direction::Down) ++wantRow;
+                if (direction == Direction::Left) --wantColumn;
+                if (direction == Direction::Right) ++wantColumn;
+                const bool edge = wantRow < 1 || wantRow > 3 || wantColumn < 1 || wantColumn > 3;
+                const int got = IdOf(grid, StepFocus(grid, {0, 0}, &from, direction));
+                if (got != (edge ? -1 : 10 * wantRow + wantColumn)) every = false;
+            }
+        }
+    Check(every, "the D-pad steps to the neighbour in every direction from every cell of a 3 x 3 grid, and stays at the edge");
+
+    // From the pointer's own place: on a button it is that button; between buttons it is the point.
+    Check(IdOf(grid, StepFocus(grid, {180, 150}, nullptr, Direction::Right)) == 12, "from the pointer on a button: the one to its right");
+    Check(IdOf(grid, StepFocus(grid, {130, 180}, nullptr, Direction::Down)) != -1, "from a point off every button, down still finds one");
+    Check(IdOf(grid, StepFocus(grid, {200, 20}, nullptr, Direction::Down)) == 11, "from a point above the grid: down finds the nearest top button");
+    Check(StepFocus({}, {10, 10}, nullptr, Direction::Left) == -1, "no controls: nothing");
+
+    // The cone first: a nearer control off to the side loses to one straight ahead; when the cone is empty the side one is taken.
+    std::vector<SnapTarget> two = {Button(1, 100, 100, 40, 20), Button(2, 150, 200, 40, 20), Button(3, 300, 105, 40, 20)};
+    Check(IdOf(two, StepFocus(two, {0, 0}, &two[0], Direction::Right)) == 3, "straight ahead beats a nearer one far off to the side (the cone)");
+    two.pop_back();
+    Check(IdOf(two, StepFocus(two, {0, 0}, &two[0], Direction::Right)) == 2, "with the cone empty, the one off to that side is still reached");
+    Check(IdOf(two, StepFocus(two, {0, 0}, &two[0], Direction::Up)) == -1, "and nothing lies the other way");
+
+    // Overlap, tiny and empty boxes, and a copy of the current one.
+    std::vector<SnapTarget> odd = {Button(1, 100, 100, 40, 20), Button(1, 100, 100, 40, 20), Button(2, 0, 0, 0, 0), Button(3, 160, 100, 2, 2),
+                                   Button(4, 150, 95, 40, 30)};
+    Check(IdOf(odd, StepFocus(odd, {0, 0}, &odd[0], Direction::Right)) == 4, "a copy of the current control and an empty box are never chosen; the tiny one still counts");
+    // Two controls the pointer is inside: the smaller one is the one it is on.
+    std::vector<SnapTarget> nested = {Button(1, 100, 100, 200, 100), Button(2, 120, 120, 40, 20), Button(3, 200, 125, 40, 20)};
+    Check(IdOf(nested, StepFocus(nested, {130, 130}, nullptr, Direction::Right)) == 3, "inside a list and a button in it: the button is where the step starts");
+    Check(Near(0, 0) && std::string(DirectionWords(Direction::Up)) == "up" && std::string(DirectionWords(Direction::Right)) == "right", "the log words");
+}
+
+SnapTarget Tab(int id, float left, float top = 20, float width = 50, float height = 24) {
+    SnapTarget tab = Button(id, left, top, width, height);
+    return tab;
+}
+
+void TestTabs() {
+    std::vector<SnapTarget> panel = {Tab(3, 120), Tab(1, 20), Tab(2, 70), Button(9, 20, 300, 100, 24), Button(10, 20, 330, 100, 24)};
+    const std::vector<SnapTarget> row = FindTabRow(panel);
+    Check(row.size() == 3 && row[0].id == 1 && row[1].id == 2 && row[2].id == 3, "three buttons side by side on one line are the tabs, left to right");
+    Check(FindTabRow({Tab(1, 20), Tab(2, 70)}).empty(), "two are not a row of tabs");
+    Check(FindTabRow({Button(1, 20, 20, 100, 24), Button(2, 20, 60, 100, 24), Button(3, 20, 100, 100, 24)}).empty(), "a column of buttons is no tab row");
+    Check(FindTabRow({Tab(1, 20), Tab(2, 70), Tab(3, 120, 21, 50, 40)}).empty(), "buttons of another height are not part of the row");
+    std::vector<SnapTarget> two = {Tab(1, 20, 300), Tab(2, 70, 300), Tab(3, 120, 300), Tab(4, 20, 20), Tab(5, 70, 20), Tab(6, 120, 20)};
+    Check(FindTabRow(two).size() == 3 && FindTabRow(two)[0].id == 4, "of two rows the top one is the tabs");
+    std::vector<SnapTarget> overlap = {Tab(1, 20), Tab(2, 40), Tab(3, 70), Tab(4, 120)};
+    Check(FindTabRow(overlap).size() == 3, "a button on top of another is not a tab of its own");
+    SnapTarget list = Button(5, 20, 20, 50, 24);
+    list.kind = 7;
+    Check(FindTabRow({list, Tab(2, 70), Tab(3, 120)}).empty(), "only buttons are tabs");
+
+    std::vector<SnapTarget> chosen = row;
+    Check(CurrentTab(chosen, -1, {500, 500}) == 0, "no hint: the first");
+    Check(CurrentTab(chosen, 3, {500, 500}) == 2, "the tab the last flip chose");
+    Check(CurrentTab(chosen, -1, {95, 30}) == 1, "the tab the pointer is on");
+    chosen[1].selected = true;
+    Check(CurrentTab(chosen, 3, {30, 30}) == 1, "the game's own chosen tab wins over every hint");
+    chosen[2].selected = true;
+    Check(CurrentTab(chosen, 3, {30, 30}) == 2, "two shown as chosen mean no hint from the game");
+    Check(StepTab(3, 0, 1) == 1 && StepTab(3, 2, 1) == -1 && StepTab(3, 0, -1) == -1 && StepTab(3, 2, -1) == 1, "a flip moves one tab and stops at the ends");
+}
+
 }  // namespace
 
 int main() {
@@ -324,6 +410,8 @@ int main() {
     TestGlideAndScreen();
     TestSource();
     TestIdentity();
+    TestStepFocus();
+    TestTabs();
     std::printf("controller snap: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

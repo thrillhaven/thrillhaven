@@ -38,6 +38,7 @@ struct SnapTarget {
     int owner = 0;
     int id = 0;
     int kind = 0;
+    bool selected = false;    // a tab or toggle the game shows as chosen (a hint: the game's own state bits)
 };
 
 // Why the snap stands down (the game's answer, the caller's own for a held button).
@@ -78,5 +79,26 @@ Vec2 GlidePoint(Vec2 from, Vec2 to, std::uint32_t elapsedMs, std::uint32_t durat
 
 // The targets whose centre is inside a window of width x height points.
 std::vector<SnapTarget> OnScreen(const std::vector<SnapTarget>& targets, float width, float height);
+
+// ---- stepping with the D-pad, and flipping tabs ----
+
+enum class Direction { Up, Down, Left, Right };
+const char* DirectionWords(Direction direction);
+
+// The control the D-pad steps to from `current` (the one the pointer sits on; null: from the pointer's own place): the nearest whose
+// centre lies in the 90 degree cone that way, scored as the way along plus twice the way across. A control that is only off to that
+// side of the cone is taken when the cone is empty, so every control can be reached. -1 when nothing lies that way. A box with no
+// size, or a copy of `current`, is never chosen. Without `current`, the smallest control the pointer is inside counts as it.
+int StepFocus(const std::vector<SnapTarget>& targets, Vec2 pointer, const SnapTarget* current, Direction direction);
+
+// A panel's tabs: the top row of three or more buttons of one height that sit side by side, left to right. Empty when there is none.
+std::vector<SnapTarget> FindTabRow(const std::vector<SnapTarget>& panel);
+
+// The tab the next flip leaves from: the one the game shows as chosen (when exactly one is), else the one with this id (`rememberedId`,
+// the tab the last flip chose; -1 for none), else the one the pointer is on, else the first. An index into `row`.
+int CurrentTab(const std::vector<SnapTarget>& row, int rememberedId, Vec2 pointer);
+
+// The tab `step` (-1 or +1) from `current`, or -1 at the end of the row (no wrap).
+int StepTab(int rowSize, int current, int step);
 
 }  // namespace tpw::controller

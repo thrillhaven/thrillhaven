@@ -157,4 +157,106 @@ std::vector<SnapTarget> OnScreen(const std::vector<SnapTarget>& targets, float w
     return kept;
 }
 
+const char* DirectionWords(Direction direction) {
+    switch (direction) {
+    case Direction::Up: return "up";
+    case Direction::Down: return "down";
+    case Direction::Left: return "left";
+    default: return "right";
+    }
+}
+
+int StepFocus(const std::vector<SnapTarget>& targets, Vec2 pointer, const SnapTarget* current, Direction direction) {
+    // Where the step starts: the control the pointer is on, else the pointer itself.
+    SnapTarget onIt;
+    if (current == nullptr) {
+        float smallest = 0.0f;
+        bool have = false;
+        for (const SnapTarget& target : targets) {
+            if (target.box.Width() <= 0.0f || target.box.Height() <= 0.0f || touch::DistanceToBox(target.box, pointer.x, pointer.y) != 0.0f) continue;
+            if (!have || Area(target.box) < smallest) {
+                smallest = Area(target.box);
+                onIt = target;
+                have = true;
+            }
+        }
+        if (have) current = &onIt;
+    }
+    const Vec2 from = current != nullptr ? Vec2{current->box.CentreX(), current->box.CentreY()} : pointer;
+    int bestCone = -1, bestSide = -1;
+    float coneScore = 0.0f, sideScore = 0.0f;
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const SnapTarget& target = targets[i];
+        if (target.box.Width() <= 0.0f || target.box.Height() <= 0.0f) continue;
+        if (current != nullptr && Same(*current, target)) continue;
+        const float dx = target.box.CentreX() - from.x, dy = target.box.CentreY() - from.y;
+        float along = 0.0f, across = 0.0f;
+        switch (direction) {
+        case Direction::Right: along = dx; across = std::fabs(dy); break;
+        case Direction::Left: along = -dx; across = std::fabs(dy); break;
+        case Direction::Down: along = dy; across = std::fabs(dx); break;
+        case Direction::Up: along = -dy; across = std::fabs(dx); break;
+        }
+        if (along <= 0.0f) continue;
+        const float score = along + 2.0f * across;
+        if (across <= along) {
+            if (bestCone < 0 || score < coneScore) {
+                bestCone = static_cast<int>(i);
+                coneScore = score;
+            }
+        } else if (bestSide < 0 || score < sideScore) {
+            bestSide = static_cast<int>(i);
+            sideScore = score;
+        }
+    }
+    return bestCone >= 0 ? bestCone : bestSide;
+}
+
+std::vector<SnapTarget> FindTabRow(const std::vector<SnapTarget>& panel) {
+    constexpr int kButtonKind = 2;
+    constexpr float kSameTop = 2.0f, kSameHeight = 0.15f;
+    std::vector<SnapTarget> best;
+    float bestTop = 0.0f;
+    for (const SnapTarget& anchor : panel) {
+        if (anchor.kind != kButtonKind || anchor.box.Width() <= 0.0f || anchor.box.Height() <= 0.0f) continue;
+        std::vector<SnapTarget> row;
+        for (const SnapTarget& other : panel) {
+            if (other.kind != kButtonKind || other.box.Width() <= 0.0f) continue;
+            if (std::fabs(other.box.top - anchor.box.top) > kSameTop) continue;
+            if (std::fabs(other.box.Height() - anchor.box.Height()) > std::max(kSameTop, kSameHeight * anchor.box.Height())) continue;
+            row.push_back(other);
+        }
+        std::sort(row.begin(), row.end(), [](const SnapTarget& a, const SnapTarget& b) { return a.box.left < b.box.left; });
+        std::vector<SnapTarget> side;   // side by side: a button that overlaps the one before it is not another tab
+        for (const SnapTarget& item : row)
+            if (side.empty() || item.box.left >= side.back().box.right - 1.0f) side.push_back(item);
+        if (side.size() < 3) continue;
+        if (best.empty() || anchor.box.top < bestTop - kSameTop) {
+            best = side;
+            bestTop = anchor.box.top;
+        }
+    }
+    return best;
+}
+
+int CurrentTab(const std::vector<SnapTarget>& row, int rememberedId, Vec2 pointer) {
+    int chosen = -1, count = 0;
+    for (std::size_t i = 0; i < row.size(); ++i)
+        if (row[i].selected) {
+            chosen = static_cast<int>(i);
+            ++count;
+        }
+    if (count == 1) return chosen;
+    for (std::size_t i = 0; i < row.size(); ++i)
+        if (rememberedId >= 0 && row[i].id == rememberedId) return static_cast<int>(i);
+    for (std::size_t i = 0; i < row.size(); ++i)
+        if (touch::DistanceToBox(row[i].box, pointer.x, pointer.y) == 0.0f) return static_cast<int>(i);
+    return 0;
+}
+
+int StepTab(int rowSize, int current, int step) {
+    const int next = current + step;
+    return next < 0 || next >= rowSize ? -1 : next;
+}
+
 }  // namespace tpw::controller
