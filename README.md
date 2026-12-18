@@ -1,45 +1,37 @@
-# tpw-port
+# Thrillhaven
 
-[![Join the Discord](https://img.shields.io/badge/Discord-Join_the_server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/QSvugmgCwW)
+Thrillhaven is a free, unofficial way to play Theme Park World (Sim Theme Park in the US, 1999) and, with optional extras, SimCoaster (2001) on a Steam Deck, a Linux PC, a Mac with Apple Silicon or a Windows PC. It adds touch controls, controller support, a frame rate setting and bigger message text. You bring your own disc: Thrillhaven contains no game files.
 
-**Join the Discord: [discord.gg/QSvugmgCwW](https://discord.gg/QSvugmgCwW)**
+Beta 1 (version 0.1.0). Expect rough edges. Bug reports are welcome.
 
-An unofficial port of Sim Theme Park (AKA Theme Park World, 1999) for Macs (Apple Silicon and Intel), 64-bit Windows
-and Linux. You need your own copy of the game.
+**Built on tpw-port.** Thrillhaven is a fork of [tpw-port](https://github.com/ThemeParkWorldDecomp/tpw-port), the community project that put the original game on today's computers. The launcher, the disc import, the platform layer, the mods and the Gold, PlayStation and SimCoaster content are the work of the tpw-port, tpw-mods and tpw-decomp contributors. The game logic comes from [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp). We added the touch controls, the controller layer, the frame rate settings and the message text size, and adapted parts of mario910's Android touch work for desktop. Thank you to everyone who made them.
 
-![Sim Theme Park running in the port, in widescreen](docs/screenshots/hero-lost-kingdom.jpg)
+- Download: [github.com/thrillhaven/thrillhaven/releases](https://github.com/thrillhaven/thrillhaven/releases)
+- Website and install guide: [thrillhaven.github.io](https://thrillhaven.github.io)
+- Report a problem: [github.com/thrillhaven/thrillhaven/issues](https://github.com/thrillhaven/thrillhaven/issues)
+
+![Theme Park World running in widescreen](docs/screenshots/hero-lost-kingdom.jpg)
+
+## Where it runs
+
+| System | Beta 1 |
+| --- | --- |
+| Steam Deck | Built for it: touch controls, a Steam controller layout and a button that adds it to Steam. We have not checked this build on Deck hardware. |
+| Linux PC (x86-64, OpenGL or Vulkan) | The Beta 1 AppImage on the Releases page. |
+| Mac (Apple Silicon, macOS 11 or later) | The code has Mac support (full screen with the camera notch, Cmd keys, an app bundle), and you can build it yourself. There is no Mac download in Beta 1, and we have not tested the Thrillhaven changes on a Mac. |
+| Windows 10 and 11, 64-bit | The code has Windows support (`build.cmd`, `install.ps1`), and you can build it yourself. There is no Windows download in Beta 1, and we have not tested the Thrillhaven changes on Windows. The controller layer is only built with `-DTPW_BUILD_CONTROLLER=ON`. Touch controls are for Linux and Mac builds. |
+
+Touch controls and the controller layer are compiled in only when you build with `-DTPW_BUILD_TOUCH=ON` (Linux and Mac; it brings the controller layer too). Release builds are made with it on. A build without it plays as the original game does.
 
 ## Quick start
 
-To install, run the command below. To update, rerun the same command or `themepark update`.
+1. Open the [Releases page](https://github.com/thrillhaven/thrillhaven/releases) and download the Beta 1 AppImage, `STP-TPW-Launcher-0.1.0-x86_64.AppImage`.
+2. Make it executable (`chmod +x`, or tick Is executable in the file's Properties) and open it. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) and FUSE.
+3. Drop your own disc on the launcher, wait for the check, then press Play.
 
-### Windows
-Run in PowerShell. It asks where to install (press Enter for the usual folder):
+The [install guide](https://thrillhaven.github.io/install.html) walks through the Steam Deck step by step. On a Mac or Windows PC, build from source (see [Building](#building)).
 
-```powershell
-irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1 | iex
-```
-
-### macOS / Linux
-Run in Terminal:
-
-```bash
-curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh
-```
-
-### Linux AppImage
-No install: download `STP-TPW-Launcher-<version>-x86_64.AppImage` from the [latest release](https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest),
-then `chmod +x` it and run it. Needs glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36 or newer).
-
-### Play after install
-
-The launcher opens when the installer finishes. After that, type `themepark` in a new PowerShell or Terminal window, or
-open the launcher from its install location below.
-
-Launcher locations:
-- **Windows:** `%LOCALAPPDATA%\STP-TPW-Launcher\build\tpw_launcher.exe` (or the folder you chose), also in the Start menu and Search
-- **macOS:** `~/Applications/STP-TPW-Launcher/build/tpw_launcher`, also in Applications as **STP/TPW Launcher**
-- **Linux:** `~/.local/share/STP-TPW-Launcher/build/tpw_launcher`, also in the applications menu
+Your games, saves and settings live in the data folder, listed under [What you need](#what-you-need). To update, download the new file from the Releases page.
 
 ## The launcher
 
@@ -51,12 +43,37 @@ Drop your own game files on the launcher, check them, then press Play. Settings 
 
 ![The Mods box](docs/launcher/launcher-mods.png)
 
+## What you need
+
+- A Steam Deck, or a computer with Linux (x86-64, OpenGL or Vulkan), macOS 11+ on Apple Silicon (building needs `xcode-select --install`), or 64-bit Windows 10/11.
+- 2.5 GB free.
+- Your own disc:
+
+| Disc | Gives |
+| --- | --- |
+| US Mac CD | Sim Theme Park |
+| + European PC CD (2000 or later pressing) | Theme Park World |
+| US Windows CD 2.0 | Sim Theme Park |
+| European Windows CD | Theme Park World |
+| US Windows CD 1.0 | Patch to 2.0 on Windows, then drop the installed folder with the CD |
+| + PC Gold bonus CD | 18 Gold rides, 17 updated ones |
+
+No other patches. A Gold park needs the Gold Edition switch on. The PlayStation discs, the PlayStation 2 discs and your SimCoaster disc add the extras listed under [Mods](#mods). SimCoaster's worlds need Theme Park World's files too.
+
+Data folder (files, saves, logs):
+
+- Mac: `~/Library/Application Support/STP-TPW Launcher`
+- Windows: `%APPDATA%\STP-TPW Launcher`
+- Linux and Steam Deck: `~/.local/share/STP-TPW Launcher`
+- Flatpak: `~/.var/app/io.github.ThemeParkWorldDecomp.Launcher/data/STP-TPW Launcher`
+
+`make clean` and `build.cmd clean` never touch it. Log: `logs/launcher.log`. About / Game Data: Show logs, Export logs. Windows has no console: use `build\tpw_launcher.exe 2> log.txt`.
+
 ## Mods
 
-Optional extras that add bonus content. Click Mods in the Launcher, next to Settings. All are off by default, and all
-off is the original game. A park saved with a mod needs it on to load.
+Optional extras. Click Mods in the launcher, next to Settings. All are off by default, and all off is the original game. A park saved with a mod needs it on to load.
 
-## PS1 Exclusives
+### Bonus content from your own discs
 
 ![PlayStation rides in a park](docs/screenshots/ps1-rides-1.jpg)
 
@@ -64,10 +81,7 @@ off is the original game. A park saved with a mod needs it on to load.
 
 ![A PlayStation ride up close](docs/screenshots/ps1-rides-3.jpg)
 
-The seven rides only the PlayStation had, plus its Tower as Halloween scenery. Converted from your own USA, European or
-Japanese PlayStation disc. Turn on PlayStation rides and drop the disc on the launcher.
-
-## SimCoaster AKA Theme Park Inc Worlds
+**PlayStation rides.** The seven rides only the PlayStation had, plus its Tower as Halloween scenery. Converted from your own USA, European or Japanese PlayStation disc. Turn on PlayStation rides and drop the disc on the launcher.
 
 ![Arabian Nights](docs/screenshots/tpi-arabian-nights.jpg)
 
@@ -75,32 +89,33 @@ Japanese PlayStation disc. Turn on PlayStation rides and drop the disc on the la
 
 ![Land of Invention](docs/screenshots/tpi-land-of-invention.jpg)
 
-Three worlds from SimCoaster (AKA Theme Park Inc, 2001): Arabian Nights, Polar Zone and Land of Invention, with their own rides, shops and
-scenery. A second ring of islands (Tab or right click) at 5, 3 and 1 golden keys. Converted from your own disc or install of that
-game. Turn on SimCoaster/TPI - New Worlds, Rides and Sprites and drop it on the launcher. Not publishable online.
+**SimCoaster worlds.** Three worlds from SimCoaster (also sold as Theme Park Inc, 2001): Arabian Nights, Polar Zone and Land of Invention, with their own rides, shops and scenery. A second ring of islands (Tab or right click) opens at 5, 3 and 1 golden keys. Converted from your own SimCoaster disc or install. Turn on SimCoaster/TPI - New Worlds, Rides and Sprites and drop it on the launcher. The Bonus Disk (Extra Value Pack) adds two more rides and some ready-made coasters.
 
-## More mods
+**PS2 Guest Models (3D).** Draws the park's children, staff and entertainers as the PlayStation 2 edition's 3D models, converted from your own PlayStation 2 disc (US, European or Japanese). Display only: parks play and save as before.
+
+**Entertainers' second acts.** Eight entertainer costumes perform the second act their sprite files hold.
+
+### Gameplay
 
 | Mod | What it does |
 | --- | --- |
-| Enable strikes | Staff can strike, as Bullfrog first wrote it. |
+| Enable strikes | Staff can go on strike in an open park. |
 | Patrolling staff can cross bridges | Patrols cross footbridges. |
+| Better land buying | Land can be bought across rivers, lakes and rocks inside the park's grounds. |
 
-Every mod works on US, European and Gold.
+Every mod works on US, European and Gold. Each mod's own notes are in the [mods/](mods/) folder.
 
 ## Playing
 
-1. Run `themepark` (built by hand: `build/tpw_launcher`).
-2. Drop your disc on the window: Mac CD, PC CD, or a zip, 7-Zip, RAR or disc image of either. Split archive: drop all
-   parts, or the first.
+1. Open the launcher (`themepark` after a script install; built by hand: `build/tpw_launcher`).
+2. Drop your disc on the window: Mac CD, PC CD, or a zip, 7-Zip, RAR or disc image of either. Split archive: drop all parts, or the first.
 3. Wait for the check. Press Play.
 
-The buttons are at the top: Mods, Settings, and About / Game Data, which shows what your discs unlocked and
-holds Show logs, Export logs and Licenses.
+The buttons are at the top: Mods, Settings, and About / Game Data, which shows what your discs unlocked and holds Show logs, Export logs and Licenses.
 
-Changed files are rechecked at each start. Edited `.sam` files are kept.
+Changed files are rechecked at each start.
 
-Settings:
+### Settings
 
 | Setting | Default | On means |
 | --- | --- | --- |
@@ -129,13 +144,25 @@ Settings:
 | Show frame rate | Off | A small counter of the frames shown a second in the top left corner, also written to the log. launcher.ini: `show_frame_rate=1`. |
 | Smooth motion | Off | Experimental. Guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. Drawing only: the game's pace and outcomes are the same. launcher.ini: `smooth_motion=1`; the environment's `TPW_SMOOTH_MOTION=1` or `0` overrides it. |
 | Steady simulation | Automatic | Keeps park outcomes the same at any frame rate: the ride effects and scripts read the time of the game's own step, not of the frame. Automatic turns it on only when this port sets another pace than your screen's refresh (a frame rate limit below the refresh rate, the small-screen default limit, or Smooth motion), and leaves plain play as it was. On and Off force it. A change applies at the next start. launcher.ini: `sim_tick_clock` (`auto`, `on` or `off`); the environment's `TPW_SIM_TICK_CLOCK=1` or `0` overrides it. |
-| Check for updates | On | See Updates. |
+| Check for updates | On | At start, reads the online server's address from GitHub. Beta 1 does not look for new versions. |
 | Online server | Empty | Automatic, or type an address. |
 
 Check again rehashes every file.
 
-Online account: Create account on the login panel (the lobby's globe). Password 6 to 16 characters. The e-mail is only
-for resets. The 1999 game sends passwords unencrypted: use a new one. Forgot password? e-mails a code, valid 30 minutes.
+### Touch controls, controller and Steam Deck
+
+- **Touch controls** (Linux and Mac builds made with `-DTPW_BUILD_TOUCH=ON`). Tap, drag and pinch in the park; two fingers pan the camera. Settings has Touch controls (turn On to use them), Touch button size (Standard, Large, Larger) and Touch confirm (a placement can show a preview with Place and Cancel buttons first). A hotkey strip and a keyboard button cover the keys a touch screen lacks.
+- **Controller.** The controller layer lets a gamepad play the game and snaps the pointer to buttons. With Free camera on, a gamepad also moves the camera (see the Settings table). On Windows, build with `-DTPW_BUILD_CONTROLLER=ON` to get the layer. We have run the controller layer's own tests, not tried it with real pads on every system.
+- **Steam Deck.** Settings has Install Steam Deck controller layout, which adds a Steam Input layout that turns the Deck's controls into a mouse and keyboard, and Add to Steam. We have not confirmed the layout on a Deck. Set Screen resolution to 1280 x 800 on the Deck: the default size ran far slower in an earlier test build.
+
+### Frame rate and message text
+
+- **Frame rate limit.** Display (a frame for every refresh of your screen), Max (no limit, vsync off), or 90, 60, 45, 40 or 30 frames a second. Show frame rate puts a small counter in the corner. The game's own pace does not change at any setting.
+- **Message text size.** Normal or Large. Large makes messages and tooltips 1.4 times bigger and changes nothing else. It starts on Large on the Steam Deck and other small screens.
+
+### Online
+
+Online play uses a revived server, set under Online server in Settings (Automatic by default). Mail and postcards do not work yet. The 1999 game sends passwords unencrypted, so use a new one.
 
 ### Keys
 
@@ -185,119 +212,15 @@ for resets. The 1999 game sends passwords unencrypted: use a new one. Forgot pas
 | Full screen | Option+Return | Alt+Enter |
 | Quit | Cmd+Q (port) | Alt+F4 (Linux also Super+Q, port) |
 
-### Cheats
+### Asking the internet
 
-#### How to enable cheat mode
-
-1. In a park, press G and click the park's name.
-2. Rename it `Kevin the` (first line) `Cosmic Cow` (second line).
-3. Press Return.
-
-Or press Control+Shift+Option+C (Mac), Ctrl+Shift+Alt+C (Windows, Linux).
-
-#### Cheat list
-
-Mac keys. Windows and Linux: Option is Alt, Control is Ctrl. Tried: checked in play.
-
-| Cheat | Keys | Tried |
-| --- | --- | --- |
-| +$10,000 | Option+1 | Mac |
-| Complete all research | Option+R | |
-| Undo that | Option+Shift+R | |
-| One guest | Shift+1 | Mac |
-| Five guests | Control+Shift+1 | |
-| Fill every path with guests | Control+Shift+Option+1 | |
-| Security guard | Shift+5 | Mac |
-| Researcher | Shift+6 | Mac |
-| Mechanic | Shift+7 | Mac |
-| Handyman | Shift+8 | |
-| Entertainer | Shift+9 | |
-| One of each staff | Shift+0 | Mac |
-| Litter | Shift+L | Mac |
-| Vomit | Shift+V | |
-| Clean all litter | Shift+Y | |
-| Break the ride under the pointer | Shift+B | |
-| Nothing (empty in the original) | Option+Shift+B | |
-| Strikes (park 2+ years old) and a month's costs | Control+Option+S | Mac |
-| Winning sequence (again to stop) | Option+Shift+1 | Mac |
-| Bankruptcy sequence | Option+Shift+0 | |
-| Bank loan 1 to 4 | Control+keypad 1 to 4 | |
-| Golden ticket | Option+G | Mac |
-| Other golden tickets | Option+keypad 1 to 9 | |
-| Weather up one step (of 100) | Option+F12 | |
-| Weather down one step | Option+F11 | |
-| Weather up ten | Shift+F12 | |
-| Weather down ten | Shift+F11 | |
-| Weather off | Control+Shift+F12 | |
-| Weather back to normal | Control+F12 | |
-| Real-time lighting on/off | Control+Shift+Option+F12 | |
-| Frame rate on/off | Control+Shift+Option+F11 | |
-
-#### Good to know
-
-- Clear both lines first. Capitals as shown.
-- Saved with the park. The key way adds $1.
-- Mac: Control or Command both work.
-- Keypad cheats need a numeric keypad.
-- Mac F11/F12: hold fn. Linux may grab Ctrl+Alt+F keys.
-- People and mess appear at the pointer. Guest keys open a closed park.
-- Golden ticket keys work without cheat mode.
-- A second strikes press may not stop them.
-
-### Updates
-
-- Checks GitHub at start, for releases only. Sends nothing about you.
-- Banner: "Version X.Y.Z is out". Update installs it (script installs) or opens the release page (built by hand).
-  Flatpak: run `themepark update`. AppImage: download the new one from the release page.
-- Off: Settings, Check for updates. Once: `tpw_launcher --check-updates`.
-- The game never needs the internet.
+Beta 1 does not look for new versions: download them from the [Releases page](https://github.com/thrillhaven/thrillhaven/releases). At start the launcher reads one small file on GitHub that holds the online server's address, and sends nothing about you. Turn Check for updates off in Settings to stop that. The game never needs the internet to play.
 
 ### Uninstalling
 
-Type `themepark uninstall` in a new PowerShell or Terminal window. It asks first (add `-Yes` on Windows, `--yes` on
-macOS / Linux, to skip that) and removes the install folder, the `themepark` command and the Start menu, Applications
-or menu entry. Your games, saves and settings stay in the data folder (below), where a new install finds them. To
-delete them too, add `-All` (Windows) or `--all`: it asks a second time.
+An AppImage installs nothing: delete the file. A Flatpak: `flatpak uninstall io.github.ThemeParkWorldDecomp.Launcher`.
 
-If the `themepark` command is gone:
-
-```powershell
-& ([scriptblock]::Create((irm https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.ps1))) -Uninstall
-```
-
-```bash
-curl -fsSL https://github.com/ThemeParkWorldDecomp/tpw-port/releases/latest/download/install.sh | sh -s -- --uninstall
-```
-
-Add `-Dir FOLDER` / `--dir FOLDER` for an install in another folder. Flatpak: `themepark uninstall` too. The AppImage
-and the release page's zip and tar.gz install nothing: delete the file or folder.
-
-## What you need
-
-- macOS 11+ with `xcode-select --install`, Windows 10/11 64-bit (Arm: 11), or Linux x86-64 with OpenGL or Vulkan.
-- 2.5 GB free.
-- Your own disc:
-
-| Disc | Gives |
-| --- | --- |
-| US Mac CD | Sim Theme Park |
-| + European PC CD (2000 or later pressing) | Theme Park World |
-| US Windows CD 2.0 | Sim Theme Park |
-| European Windows CD | Theme Park World |
-| US Windows CD 1.0 | Patch to 2.0 on Windows, then drop the installed folder with the CD |
-| + PC Gold bonus CD | 18 Gold rides, 17 updated ones |
-
-No other patches. A Gold park needs the Gold Edition switch on.
-
-Data folder (files, saves, logs):
-
-- Mac: `~/Library/Application Support/STP-TPW Launcher`
-- Windows: `%APPDATA%\STP-TPW Launcher`
-- Linux: `~/.local/share/STP-TPW Launcher`
-- Flatpak: `~/.var/app/io.github.ThemeParkWorldDecomp.Launcher/data/STP-TPW Launcher`
-
-`make clean` and `build.cmd clean` never touch it. Log: `logs/launcher.log`. About / Game Data: Show logs, Export logs. Windows has no console:
-use `build\tpw_launcher.exe 2> log.txt`.
+If you installed with the script from a source folder, type `themepark uninstall` in a new PowerShell or Terminal window. It removes the install folder, the `themepark` command and the Start menu, Applications or menu entry, and asks first (add `-Yes` on Windows, `--yes` on macOS / Linux, to skip that). Your games, saves and settings stay in the data folder, where a new install finds them. To delete them too, add `-All` (Windows) or `--all`: it asks a second time. Add `-Dir FOLDER` / `--dir FOLDER` for an install in another folder.
 
 ### Edited settings files
 
@@ -361,62 +284,45 @@ use `build\tpw_launcher.exe 2> log.txt`.
   translation: it is neither added nor asked about, and its files count for the edition as any disc's do. A drop of
   text tables that are no translation (English, or the game's own files) says so.
 
-## Where it stands
 
-- Every function is translated. Both editions play.
-- 158 stand-ins remain, none reached in play.
-- Online play works on a revived server. Mail and postcards don't yet.
+## Building
 
-## For developers
+Needs CMake 3.20+, a C++17 compiler and Python 3. The game logic and the mods are two submodules, so clone with `--recurse-submodules`.
 
-### The code
-
-- [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp) submodule: the translated game, bugs included.
-- launcher/: the launcher. launcher/net/ is the only internet code.
-- platform/: Mac and Windows shims on SDL3 and OpenGL. platform/vulkan/: the Linux Vulkan renderer.
-- overrides/: 847 fixes, listed in [FIXES.md](FIXES.md).
-- mods/: the [tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods) submodule, via TPW_MOD_HOOK. `-DTPW_MODS_DIR=<folder>` points elsewhere.
-
-### The Windows build
-
-- `.\build.cmd` fetches pinned tools, or uses yours: clang 23.1.3+ (llvm-mingw), CMake 3.20+, Ninja 1.10+, Python 3.10+.
-- `.\build.cmd TOOLS=fetch` always fetches. `.\build.cmd test` runs the tests. `BUILD=<folder>` picks the folder.
-- Logs: build\logs\.
-- Platform tests need `-DTPW_LIBCLANG=<path>`.
-
-### The Linux build
-
-- Tested on Ubuntu 24.04 (GCC 13.3, clang 18.1) and Arch (KDE, Wayland, NVIDIA).
-- `--renderer vulkan` falls back to OpenGL without a Vulkan device. No Vulkan package needed to build.
-- After a shader change, run `devtools/vulkan_shaders.sh`.
-- Platform tests need libclang (libclang-18-dev, or `-DTPW_LIBCLANG=<path>`).
-- `install.sh --flatpak` installs the Flatpak instead. Or download the AppImage (Quick start).
-
-### Building by hand
-
-Needs CMake 3.20+, a C++17 compiler, Python 3.
-
-    git clone --recurse-submodules https://github.com/ThemeParkWorldDecomp/tpw-port.git
-    cd tpw-port
-    cmake -S . -B build
+    git clone --recurse-submodules https://github.com/thrillhaven/thrillhaven.git
+    cd thrillhaven
+    cmake -S . -B build -DTPW_BUILD_TOUCH=ON
     cmake --build build -j8 --target tpw_launcher
 
+- `-DTPW_BUILD_TOUCH=ON` builds the touch controls and the controller layer (Linux and Mac). `-DTPW_BUILD_CONTROLLER=ON` builds the controller layer alone, which is the way to get it on Windows.
 - `make` takes BUILD=, CMAKE=, JOBS=. `make clean` deletes build/.
 - `-DTPW_MOVIES=OFF`: no films.
 - Local-folder clone: `git -c protocol.file.allow=always submodule update --init`.
+- Tests: `ctest --test-dir build`. Headless: `SDL_AUDIO_DRIVER=dummy`, `xvfb-run`.
 
-Windows, with llvm-mingw in C:\llvm-mingw (PowerShell):
+### Windows
 
-    git -c core.autocrlf=false clone --recurse-submodules https://github.com/ThemeParkWorldDecomp/tpw-port.git
-    cd tpw-port
-    $env:PATH = "C:\llvm-mingw\bin;$env:PATH"
-    cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-    cmake --build build --target tpw_launcher
-    build\tpw_launcher.exe
+- `.\build.cmd` fetches pinned tools, or uses yours: clang 23.1.3+ (llvm-mingw), CMake 3.20+, Ninja 1.10+, Python 3.10+.
+- `.\build.cmd TOOLS=fetch` always fetches. `.\build.cmd test` runs the tests. `BUILD=<folder>` picks the folder. Logs: build\logs\.
+- For the controller layer, pass `-DTPW_BUILD_CONTROLLER=ON` to cmake. Platform tests need `-DTPW_LIBCLANG=<path>`.
+- By hand, with llvm-mingw in C:\llvm-mingw (PowerShell):
 
-### Building on Linux
+      git -c core.autocrlf=false clone --recurse-submodules https://github.com/thrillhaven/thrillhaven.git
+      cd thrillhaven
+      $env:PATH = "C:\llvm-mingw\bin;$env:PATH"
+      cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTPW_BUILD_CONTROLLER=ON
+      cmake --build build --target tpw_launcher
+      build\tpw_launcher.exe
 
-The installer does this. By hand: GCC 13 or clang 18+, CMake 3.20+, Ninja, Python 3, SDL's dev packages.
+### Mac
+
+CMake and `xcode-select --install`, then the commands above. Cmd+Ctrl+F switches full screen.
+
+### Linux
+
+Tested on Ubuntu 24.04 (GCC 13.3, clang 18.1) and Arch (KDE, Wayland, NVIDIA). You need GCC 13 or clang 18+, CMake 3.20+, Ninja, Python 3 and SDL's dev packages.
+
+Debian and Ubuntu:
 
 Debian and Ubuntu:
 
@@ -439,39 +345,36 @@ Arch (run `sudo pacman -Syu` first):
         libxfixes libxss libxkbcommon wayland wayland-protocols libdecor libglvnd mesa libdrm alsa-lib libpulse \
         libpipewire dbus systemd-libs libibus
 
+
 Then:
 
-    git clone --branch stable --recurse-submodules https://github.com/ThemeParkWorldDecomp/tpw-port.git
-    cd tpw-port
-    cmake -S . -B build -G Ninja
+    git clone --recurse-submodules https://github.com/thrillhaven/thrillhaven.git
+    cd thrillhaven
+    cmake -S . -B build -G Ninja -DTPW_BUILD_TOUCH=ON
     cmake --build build --target tpw_launcher
     build/tpw_launcher
 
-- Update: `git pull`, `git submodule update --init --recursive`, then the two cmake lines.
+- `--renderer vulkan` falls back to OpenGL without a Vulkan device. No Vulkan package needed to build. After a shader change, run `devtools/vulkan_shaders.sh`.
 - `-DTPW_STATIC_RUNTIME=OFF` uses the system C++ runtime.
-- `make`, `make run`, `make test`, `make clean` work too.
 - Flatpak bundle: `sh devtools/flatpak.sh`. AppImage: `sh devtools/appimage.sh` (x86-64).
-- Headless tests: `SDL_AUDIO_DRIVER=dummy`, `xvfb-run`.
+- Platform tests need libclang (libclang-18-dev, or `-DTPW_LIBCLANG=<path>`).
+
+### Where the code is
+
+- [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp) submodule: the translated game, bugs included.
+- launcher/: the launcher. launcher/net/ is the only internet code.
+- platform/: Mac and Windows shims on SDL3 and OpenGL, the touch and controller layer, and platform/vulkan/, the Linux Vulkan renderer.
+- overrides/: the port's fixes, listed in [FIXES.md](FIXES.md).
+- mods/: the [tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods) submodule. `-DTPW_MODS_DIR=<folder>` points elsewhere.
 
 ### Game data from the command line
 
-    python3 tpw-port/devtools/import_originals.py --from ORIGINALS --to extracted
-    tpw-port/build/tpw_launcher --game "extracted/disc-hfs/Theme Park Data"
+    python3 devtools/import_originals.py --from ORIGINALS --to extracted
+    build/tpw_launcher --game "extracted/disc-hfs/Theme Park Data"
 
 - Takes the US Mac CD image, optionally the European PC ISO and the Bonus Stuff zip. Ends with "CHECK OK".
 - `--find` lists finds. `--check extracted` rechecks. `--whole-disc` adds the CD's extras.
 - `tpw_launcher --play us` (eur, us-pc, eur-pc) skips the window. `--no-preload` stops read-ahead. `--help` lists all.
-
-### Running from the command line
-
-    tpw-port/devtools/run_launcher.sh tpw-port/build NAME SECONDS [options]
-
-- Own user folder (build/user-NAME) and log (build/launch-NAME.log). Quits after SECONDS.
-- Options: --mute, --no-movies, --windowed, --display builtin, --background, --launcher-window, --play us|eur,
-  --data DIR.
-- Input: --click X,Y@PASS, --type TEXT@PASS, --drag X0,Y0-X1,Y1@PASS, --frames N, --window-click X,Y@FRAME,
-  --window-size WxH, --fullscreen.
-- Defaults to --aspect 4:3 --resolution 2048x1536. `--paced` unsets TPW_VSYNC_EVERY_REFRESH.
 
 ### Widescreen and resolution
 
@@ -483,65 +386,32 @@ Then:
 
 ## Reporting a problem
 
-Open an issue or post on [Discord](https://discord.gg/QSvugmgCwW) with:
+Open an issue at [github.com/thrillhaven/thrillhaven/issues](https://github.com/thrillhaven/thrillhaven/issues) with:
 
-1. The launcher version (`tpw_launcher --version`). For -dev, the log's `build: ...` line.
-2. Your system and edition.
+1. The launcher version (`tpw_launcher --version`).
+2. Your system, and which disc you imported.
 3. The log: About / Game Data, Export logs. It holds no user names.
-4. What you did.
+4. What you did. For touch or frame rate problems, add your Touch controls, Touch confirm and Frame rate limit settings.
 
-Update to the newest release first.
+Please do not attach or link game files.
 
 ## Contributing
 
-The project is three repositories, and every change belongs in exactly one of them:
+[CONTRIBUTING.md](CONTRIBUTING.md) describes how changes to this code base are made. It comes from tpw-port, and some of its wording still names that project. Changes to the translated game belong in tpw-decomp and changes to the mods in tpw-mods. The test: does a park play the same with the change on and off?
 
-| Repository | What it holds | Pull requests |
-| --- | --- | --- |
-| [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp) | The translation: the Mac program's own functions in C++, each behaving exactly as the Mac build does, bugs included, with the differential tests that check it. | None. A function that behaves differently from the Mac is reported as an issue on tpw-port. |
-| [tpw-port](https://github.com/ThemeParkWorldDecomp/tpw-port) | The original game on today's Macs, Windows PCs and Linux machines: the launcher, the platform layer, the builds, and the fixes that make it run as it did on the Mac. | Welcome, by its CONTRIBUTING.md. |
-| [tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods) | Optional changes to how the game plays, each one off until the player turns it on. tpw-port carries it as a submodule at mods/. | Welcome, by its CONTRIBUTING.md. |
+## Thanks
 
-The test for where a change goes: does a park play the same with it on and with it off? If it does, the change belongs in
-tpw-port. If it changes the rules, the money, the visitors, the staff, the rides, the advisor, the game's content, what a
-control does or the save files, it belongs in tpw-mods, even as a setting that is off by default.
+Thrillhaven stands on [tpw-port](https://github.com/ThemeParkWorldDecomp/tpw-port), [tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods) and [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp), and on their contributors. samueleagle91 (spamaerie) made the Windows build. slappyhead first ran it on an Intel Mac. mario910's Android work is the base of the desktop touch controls.
 
-One exception: an option the original game already had in its .sam data files belongs in tpw-port, even when it
-changes how a park plays, as long as it offers only the values the original accepts and its default is the original's.
-Players set it in the launcher or a game menu, never by editing a .sam file.
-
-Two additions to the game's own screens. The online login panel has a "Create account" button, a sign-up popup and a
-password reset ("Forgot password?"), drawn in the game's own style. The original made accounts and reset passwords on
-EA's website, which is gone. It belongs in tpw-port, and with the port's fixes off the panel is the original's. And
-Buy Ride's picture of a ride the Gold Edition added has a small "GOLD" badge, display only, so players can tell those
-rides apart. It belongs in tpw-port too, and the launcher's Settings switch "Show Ride Badges" (on by default) turns it
-off. The "PS1" badge on the PlayStation rides is the tpw-mods PlayStation rides mod's own and follows the same switch.
-
-Pull requests welcome. Rules: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-- Pull requests go to main, always the next -dev version.
-- A release is a vX.Y.Z tag. Releases never change.
-- CI builds every push on Windows, macOS and Ubuntu.
-
-Thanks: samueleagle91 (spamaerie) made the Windows build. slappyhead first ran it on an Intel Mac.
-
-## See also
-
-- [tpw-decomp](https://github.com/ThemeParkWorldDecomp/tpw-decomp): the translation.
-- [tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods): the mods.
-- [CHANGELOG.md](CHANGELOG.md): what's new.
-- [FIXES.md](FIXES.md): every change from the Mac original.
+See also: [CHANGELOG.md](CHANGELOG.md), [FIXES.md](FIXES.md).
 
 ## License
 
-The port's own code is free software under the GNU General Public License, version 3 or (at your option) any later
-version (GPL-3.0-or-later); the full text is [LICENSE](LICENSE). That is the launcher, the platform layer, the port's
-fixes (overrides/), the tools, the tests, the installers and the build scripts. It does not cover the original game's
-code in the tpw-decomp submodule (a translation of the Mac program, which belongs to its rights holder, Electronic Arts,
-so no license is offered for it) or the game's data, which belong to EA. None of the game's data is in this repository:
-you use your own copy of the game. The mods in the mods/ submodule are GPL-3.0-or-later too ([tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods)).
+Thrillhaven is a free fan project, not affiliated with or endorsed by Electronic Arts. PlayStation and PlayStation 2 are trademarks of Sony Interactive Entertainment Inc., used only to identify discs. The games and their content belong to their owners.
 
-Bundled, each under its own license, every one of which allows its use in a GPL-3.0 program:
+The code in this repository (the launcher, the platform layer, the port's fixes in overrides/, the tools, the tests, the installers and the build scripts) is free software under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). The full text is [LICENSE](LICENSE), and the [legal page](https://thrillhaven.github.io/legal.html) says which parts it covers. It does not cover the translated game in the tpw-decomp submodule, a translation of the original Mac program: no licence is offered for it. It does not cover the games' files either, which belong to their rights holders. None of the game's files are in this repository: you use your own copy. The mods in the mods/ submodule are GPL-3.0-or-later too ([tpw-mods](https://github.com/ThemeParkWorldDecomp/tpw-mods)).
+
+Bundled, each under its own license:
 
 - FFmpeg 9.0.2, LGPL 2.1+ (third_party/ffmpeg/COPYING.LGPLv2.1, NOTE.md). Built from source, so you can rebuild it.
 - SDL3 3.4.20, zlib 1.3.2 (zlib License), libjpeg 6b (IJG License). This software is based in part on the work of the

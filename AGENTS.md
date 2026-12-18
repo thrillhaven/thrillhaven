@@ -1,6 +1,6 @@
-# For AI coding agents working in tpw-port
+# For AI coding agents working in Thrillhaven
 
-RULES.md and AGENTS.md hold the same text. Read CONTRIBUTING.md first: what belongs here, how a change is made, the
+CLAUDE.md and AGENTS.md hold the same text. Read CONTRIBUTING.md first: what belongs here, how a change is made, the
 changelog line, and the rules below in full.
 
 ## The game's files
