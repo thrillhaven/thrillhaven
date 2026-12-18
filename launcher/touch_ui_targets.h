@@ -16,6 +16,7 @@ struct FoundTarget {
     Box box;
     int owner = 0;
     int id = 0;
+    const void* window = nullptr;   // the InterfaceWindow, for the checker's round trip
     int kind = 0;   // InterfaceWindow::WhatAmI: 2 button, 3 scroll bar, 4 list box, 5 edit box, 7 list control, 8 check buttons, 11 knob, 12 vary box
 };
 

@@ -13,6 +13,7 @@
 #include "platform.h"
 #include "touch/touch_input.h"
 #include "ui_controls.h"
+#include "TPMain.h"
 #include "ui_main.h"
 
 namespace tpw {
@@ -39,9 +40,19 @@ bool Takes(InterfaceWindow* window) {
     return (attributes & 2) == 0 && window->mDestroying == 0 && ((attributes & 1) != 0 || (attributes & 0xf0000000) != 0);
 }
 
+// The checker can measure as on a display of a given height in points (TPW_TOUCH_TARGET_REPORT_DISPLAY_HEIGHT=800 for
+// the Steam Deck's 1280 x 800), the game's picture fitted to that height, whatever window the test run has.
+double gReferencePointsPerPixel = 0.0;
+
 bool UnitsToPoints(double unitX, double unitY, double& x, double& y) {
     if (gUIRealScreenWidth <= 0 || gUIRealScreenHeight <= 0) return false;
-    GameToMouse(unitX * gUIRealScreenWidth / 2048.0, unitY * gUIRealScreenHeight / 1536.0, x, y);
+    const double gameX = unitX * gUIRealScreenWidth / 2048.0, gameY = unitY * gUIRealScreenHeight / 1536.0;
+    if (gReferencePointsPerPixel > 0.0) {
+        x = gameX * gReferencePointsPerPixel;
+        y = gameY * gReferencePointsPerPixel;
+        return true;
+    }
+    GameToMouse(gameX, gameY, x, y);
     return true;
 }
 
@@ -55,9 +66,13 @@ bool PointsToUnits(float x, float y, int16_t& unitX, int16_t& unitY) {
     return true;
 }
 
+// For the checker's report: how many windows of each kind the walk met (index: kind).
+int gWindowsSeen[16];
+
 void Walk(InterfaceWindow* window, int owner, std::vector<FoundTarget>& out) {
     if (window == nullptr || !Takes(window)) return;
     const int kind = window->WhatAmI();
+    if (kind >= 0 && kind < 16) ++gWindowsSeen[kind];
     if (Pressable(kind)) {
         double left, top, right, bottom;
         if (UnitsToPoints(window->mRect.mLeft, window->mRect.mTop, left, top) &&
@@ -67,6 +82,7 @@ void Walk(InterfaceWindow* window, int owner, std::vector<FoundTarget>& out) {
             found.owner = owner;
             found.id = window->mId;
             found.kind = kind;
+            found.window = window;
             out.push_back(found);
         }
     }
@@ -119,8 +135,17 @@ void ReportTargets() {
     const int interval = every != nullptr && std::atoi(every) > 0 ? std::atoi(every) : 120;
     if (pass % interval != 0 || gUIRootWindow == nullptr) return;
     std::vector<FoundTarget> found;
+    std::fill(std::begin(gWindowsSeen), std::end(gWindowsSeen), 0);
+    const char* displayHeight = std::getenv("TPW_TOUCH_TARGET_REPORT_DISPLAY_HEIGHT");
+    gReferencePointsPerPixel = displayHeight != nullptr && std::atof(displayHeight) > 0.0 && gScreenHeight > 0
+                                   ? std::atof(displayHeight) / static_cast<double>(gScreenHeight) : 0.0;
     Walk(gUIRootWindow, 0, found);
+    gReferencePointsPerPixel = 0.0;
     uint64_t signature = 1469598103934665603ull;
+    for (int count : gWindowsSeen) {
+        signature ^= static_cast<uint64_t>(count + 7);
+        signature *= 1099511628211ull;
+    }
     for (const FoundTarget& t : found)
         for (int value : {static_cast<int>(t.box.left), static_cast<int>(t.box.top), static_cast<int>(t.box.right), t.kind}) {
             signature ^= static_cast<uint64_t>(value + 1000003);
@@ -131,15 +156,40 @@ void ReportTargets() {
     FILE* file = std::fopen(path, "a");
     if (file == nullptr) return;
     double pointsPerPixel = 0, ignore = 0, one = 0;
-    GameToMouse(0, 0, ignore, ignore);
-    GameToMouse(1, 0, one, ignore);
-    GameToMouse(0, 0, pointsPerPixel, ignore);
-    pointsPerPixel = one - pointsPerPixel;
+    if (displayHeight != nullptr && gScreenHeight > 0 && std::atof(displayHeight) > 0.0) {
+        pointsPerPixel = std::atof(displayHeight) / static_cast<double>(gScreenHeight);
+    } else {
+        GameToMouse(1, 0, one, ignore);
+        GameToMouse(0, 0, pointsPerPixel, ignore);
+        pointsPerPixel = one - pointsPerPixel;
+    }
     int small = 0;
     for (const FoundTarget& t : found)
         if (std::min(t.box.Width(), t.box.Height()) < kTargetPoints) ++small;
+    // The round trip the hit slop relies on: the centre of each control, as a window point, read back through the
+    // game's own pointer conversion and PointIn, lands on that control (or one inside it) when nothing covers it.
+    int roundTripOk = 0, roundTripCovered = 0;
+    {
+        std::vector<FoundTarget> real;
+        Walk(gUIRootWindow, 0, real);
+        for (const FoundTarget& t : real) {
+            int16_t unitX = 0, unitY = 0;
+            if (!PointsToUnits(t.box.CentreX(), t.box.CentreY(), unitX, unitY)) continue;
+            const InterfaceWindow* hit = gUIRootWindow->PointIn(unitX, unitY);
+            const InterfaceWindow* up = hit;
+            while (up != nullptr && up != t.window) up = up->mParent;
+            if (up != nullptr) ++roundTripOk;
+            else ++roundTripCovered;
+        }
+    }
     std::fprintf(file, "pass %d: %zu controls, %d under %.0f points (interface %.0f%%, %.3f points per game pixel)\n", pass,
                  found.size(), small, static_cast<double>(kTargetPoints), static_cast<double>(UI_InterfaceSize()) * 100.0, pointsPerPixel);
+    std::fprintf(file, "  round trip: %d control centres land on their control, %d on something else (covered or off-screen)\n",
+                 roundTripOk, roundTripCovered);
+    std::fprintf(file, "  windows by kind:");
+    for (int kind = 0; kind < 16; ++kind)
+        if (gWindowsSeen[kind] != 0) std::fprintf(file, " %d:%d", kind, gWindowsSeen[kind]);
+    std::fprintf(file, "\n");
     for (const FoundTarget& t : found) {
         const float shortSide = std::min(t.box.Width(), t.box.Height());
         std::fprintf(file, "  kind %d id %d %.0fx%.0f at %.0f,%.0f%s\n", t.kind, t.id, static_cast<double>(t.box.Width()),
