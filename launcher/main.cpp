@@ -1408,6 +1408,8 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         const int enlarged = tpw::touch::EnableDesktopInterfaceScale(tpw::touch::gEnabled, backend.Setting(tpw::ui::kTouchSizeKey).c_str());
         if (enlarged != 100) tpw::Log("touch button size: %d%% (the launcher's Settings)", enlarged);
         if (tpw::touch::gEnabled) tpw::touch::UseGameWindowTargets();
+        tpw::touch::gConfirmStyle = tpw::touch::ConfirmStyleFromSetting(backend.Setting(tpw::ui::kTouchConfirmKey));
+        if (tpw::touch::gEnabled) tpw::Log("touch confirm: %s (the launcher's Settings)", tpw::ui::kTouchConfirmValues[tpw::ui::TouchConfirmChoice(backend.Setting(tpw::ui::kTouchConfirmKey))]);
 #endif
     }
     // The Settings box's "Varied sounds" (SoundRandom, include/AudioPlaceHolder.h): on unless launcher.ini says 0.

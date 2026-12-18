@@ -8,7 +8,10 @@
 #include <cstdlib>
 #include <string>
 
+#include "Game.h"
 #include "InterfaceWindow.h"
+#include "LLCellSystem.h"
+#include "Mouse.h"
 #include "UI_Base.h"
 #include "platform.h"
 #include "touch/touch_input.h"
@@ -121,6 +124,105 @@ bool SnapTap(float& x, float& y) {
     return true;
 }
 
+// ---- the confirm style's two questions: is a tool armed, and is a point the park itself ----
+
+bool InPark() { return gGameWindow != nullptr && gUIRootWindow != nullptr && gGame.mF3C == 1; }
+
+// A tool is armed when the mouse is in a mode that places or paints: mode 3 (CMMPathDraw: paths, fences, and the ride, shop and
+// scenery placements, which are path draw modes with their own cell mode), 5 (a hired staff member being placed), 6 (one
+// carried) or 8 (a coaster being built). The default mode (1), the online mode (7) and the first person pick (9) are not
+// tools. The cell system's own mode is not used: it keeps transient values (0x33 after a ride is deleted) that are no tool.
+bool ToolArmed() {
+    if (!InPark()) return false;
+    const int mouse = gMouseMode != nullptr ? gMouseMode->GetMode() : 0;
+    return mouse == 3 || mouse == 5 || mouse == 6 || mouse == 8;
+}
+
+bool PointIsPark(float x, float y) {
+    if (gUIRootWindow == nullptr) return true;
+    int16_t unitX = 0, unitY = 0;
+    if (!PointsToUnits(x, y, unitX, unitY)) return true;
+    InterfaceWindow* under = gUIRootWindow->PointIn(unitX, unitY);
+    return under == nullptr || under == gGameWindow || under == gUIRootWindow;
+}
+
+// A test run's log of the tool state (TPW_TOUCH_TOOL_LOG=FILE, never set for a player): a line each time it changes.
+void LogToolState() {
+    static const char* const path = std::getenv("TPW_TOUCH_TOOL_LOG");
+    if (path == nullptr || *path == '\0') return;
+    static int pass = 0;
+    static int lastMouse = -2, lastCell = -2, lastPark = -1, lastArmed = -1;
+    ++pass;
+    const bool park = InPark();
+    const int mouse = park && gMouseMode != nullptr ? gMouseMode->GetMode() : -1;
+    const int cell = park ? LLCC_SystemGetMode() : -1;
+    const int armed = ToolArmed() ? 1 : 0;
+    if (mouse == lastMouse && cell == lastCell && (park ? 1 : 0) == lastPark && armed == lastArmed) return;
+    lastMouse = mouse;
+    lastCell = cell;
+    lastPark = park ? 1 : 0;
+    lastArmed = armed;
+    if (FILE* file = std::fopen(path, "a")) {
+        std::fprintf(file, "pass %d: park %d mouse mode %d cell mode %d armed %d\n", pass, lastPark, mouse, cell, armed);
+        std::fclose(file);
+    }
+}
+
+// ---- test-only finger taps (TPW_TOUCH_TEST_TAPS="PASS,X,Y;PASS,X,Y", never set for a player): real SDL finger events, so a
+// run without a touch screen goes through the same path a finger does. X and Y are game pixels; a tap is a finger down at
+// PASS and up three passes later.
+
+struct TestTap {
+    int pass = 0;
+    float gameX = 0, gameY = 0;
+};
+
+std::vector<TestTap> ParseTestTaps(const char* text) {
+    std::vector<TestTap> taps;
+    std::string all = text != nullptr ? text : "";
+    size_t begin = 0;
+    while (begin < all.size()) {
+        size_t end = all.find(';', begin);
+        if (end == std::string::npos) end = all.size();
+        TestTap tap;
+        if (std::sscanf(all.substr(begin, end - begin).c_str(), "%d,%f,%f", &tap.pass, &tap.gameX, &tap.gameY) == 3) taps.push_back(tap);
+        begin = end + 1;
+    }
+    return taps;
+}
+
+void PushFinger(SDL_EventType type, SDL_FingerID id, float gameX, float gameY) {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    if (windows == nullptr || count < 1) return;
+    SDL_Window* window = windows[0];
+    SDL_free(windows);
+    int width = 0, height = 0;
+    SDL_GetWindowSize(window, &width, &height);
+    double x = 0, y = 0;
+    GameToMouse(gameX, gameY, x, y);
+    SDL_Event event{};
+    event.type = type;
+    event.tfinger.timestamp = SDL_GetTicksNS();
+    event.tfinger.touchID = 7;   // not SDL_MOUSE_TOUCHID: a finger of a touch screen that is not there
+    event.tfinger.fingerID = id;
+    event.tfinger.x = static_cast<float>(x / std::max(width, 1));
+    event.tfinger.y = static_cast<float>(y / std::max(height, 1));
+    event.tfinger.windowID = SDL_GetWindowID(window);
+    SDL_PushEvent(&event);
+}
+
+void InjectTestTaps() {
+    static const std::vector<TestTap> taps = ParseTestTaps(std::getenv("TPW_TOUCH_TEST_TAPS"));
+    if (taps.empty()) return;
+    static int pass = 0;
+    ++pass;
+    for (size_t i = 0; i < taps.size(); ++i) {
+        if (pass == taps[i].pass) PushFinger(SDL_EVENT_FINGER_DOWN, 100 + static_cast<SDL_FingerID>(i), taps[i].gameX, taps[i].gameY);
+        if (pass == taps[i].pass + 3) PushFinger(SDL_EVENT_FINGER_UP, 100 + static_cast<SDL_FingerID>(i), taps[i].gameX, taps[i].gameY);
+    }
+}
+
 // ---- the 44 point checker (a test run: TPW_TOUCH_TARGET_REPORT=FILE, never set for a player) ----
 
 constexpr float kTargetPoints = 44.0f;
@@ -209,7 +311,13 @@ std::vector<FoundTarget> CollectGameTargets() {
 
 void UseGameWindowTargets() {
     gTapSnap = &SnapTap;
-    gEachPass = &ReportTargets;
+    gToolArmed = &ToolArmed;
+    gPointIsPark = &PointIsPark;
+    gEachPass = [] {
+        InjectTestTaps();
+        ReportTargets();
+        LogToolState();
+    };
 }
 
 }  // namespace tpw::touch

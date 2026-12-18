@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chips.h"
 #include "gesture.h"
 #include <SDL3/SDL.h>
 #include <deque>
@@ -16,6 +17,11 @@ extern bool gEnabled;
 // gEachPass runs once a pass of the main loop while touch is on.
 extern std::function<bool(float& x, float& y)> gTapSnap;
 extern std::function<void()> gEachPass;
+// How a placement is confirmed (the launcher's Touch confirm) and the game's answers it needs for that: whether a placement
+// or paint tool is armed, and whether a window point is over the park itself rather than one of the game's panels.
+extern ConfirmStyle gConfirmStyle;
+extern std::function<bool()> gToolArmed;
+extern std::function<bool(float x, float y)> gPointIsPark;   // empty: every point is the park
 
 class TouchInput {
 public:
@@ -36,6 +42,14 @@ private:
     void Move(float x, float y);
     void Button(Uint8 button, bool down);
     void Leave();
+    void HandleSingleTap(const Action& action, bool doubleTap);
+    void RightClickAt(float x, float y);
+    void ClickAt(float x, float y);
+    void Preview(float x, float y);
+    void EndPreview();
+    void UpdateTool();
+    int ChipAt(float x, float y) const;   // 1 Confirm, 2 Cancel, 0 none (only while chips show)
+    Insets SafeInsets() const;
     void Deliver(const SDL_Event& event, const Dispatch& dispatch);
 
     GestureRecognizer gesture_;
@@ -50,6 +64,14 @@ private:
     Uint8 held_ = 0;
     bool pointer_ = false;
     bool deliveredPointer_ = false;
+    // Confirm style: a tool is armed, the preview point a tap has set, and what the chips and double taps must not repeat.
+    bool toolArmed_ = false;
+    bool previewHeld_ = false;
+    float previewX_ = 0, previewY_ = 0;
+    bool chipsShown_ = false;
+    bool lastTapWasChip_ = false;
+    bool ignoreDrag_ = false;
+    int pressedChip_ = 0;
 };
 
 } // namespace tpw::touch

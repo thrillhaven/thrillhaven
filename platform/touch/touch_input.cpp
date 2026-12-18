@@ -1,17 +1,23 @@
 #include "touch_input.h"
 #include "mobile_hooks.h"
+#include "overlay.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace tpw::touch {
 
 namespace {
 constexpr float kPanGain = 0.5f;
+constexpr float kDoubleTapReach = 24.0f;   // a double tap this near the preview places it (the recogniser's own reach)
 } // namespace
 
 bool gEnabled = false;
 std::function<bool(float& x, float& y)> gTapSnap;
 std::function<void()> gEachPass;
+ConfirmStyle gConfirmStyle = ConfirmStyle::Both;
+std::function<bool()> gToolArmed;
+std::function<bool(float x, float y)> gPointIsPark;
 
 bool ConfigureGameTouch(bool enabled) {
     gEnabled = enabled;
@@ -45,6 +51,7 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
 
     const SDL_TouchFingerEvent& finger = event.tfinger;
     if (finger.touchID == SDL_MOUSE_TOUCHID) return true;
+    UpdateTool();   // the game's tool as it is now, before this finger is read
     if (gesture_.ContactCount() == 0 && event.type != SDL_EVENT_FINGER_DOWN) return true;
     if (gesture_.ContactCount() != 0 && (finger.touchID != device_ ||
         (finger.windowID != 0 && finger.windowID != window_))) return true;
@@ -62,6 +69,9 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     const float x = finger.x * width, y = finger.y * height;
     time_ = std::max(time_, SDL_NS_TO_MS(finger.timestamp));
     const int before = gesture_.ContactCount();
+    if (event.type == SDL_EVENT_FINGER_DOWN && before == 0) pressedChip_ = ChipAt(x, y);
+    else if (event.type != SDL_EVENT_FINGER_MOTION) pressedChip_ = 0;
+    Overlay().pressed = chipsShown_ ? pressedChip_ : 0;
     switch (event.type) {
     case SDL_EVENT_FINGER_DOWN: gesture_.OnFingerDown(finger.fingerID, x, y, time_); break;
     case SDL_EVENT_FINGER_MOTION: gesture_.OnFingerMove(finger.fingerID, x, y, time_); break;
@@ -76,6 +86,7 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
 
 void TouchInput::Poll(const Dispatch& dispatch) {
     if (gEachPass) gEachPass();
+    UpdateTool();
     time_ = std::max(time_, SDL_GetTicks());
     gesture_.Poll(time_);
     Drain(dispatch);
@@ -122,6 +133,10 @@ void TouchInput::Cancel(const Dispatch& dispatch) {
     for (const PendingEvent& item : pending_) Deliver(item.pointer, dispatch);
     pending_.clear();
     gesture_ = GestureRecognizer{};
+    ignoreDrag_ = false;
+    lastTapWasChip_ = false;
+    pressedChip_ = 0;
+    Overlay().pressed = 0;
     tpw::mobile::SetDesktopCameraAxes(0.0f, 0.0f);
 }
 
@@ -164,7 +179,7 @@ void TouchInput::Button(Uint8 button, bool down) {
 }
 
 void TouchInput::Leave() {
-    if (!pointer_) return;
+    if (!pointer_ || previewHeld_) return;   // a preview keeps the pointer in the park so the game's ghost stays under it
     SDL_Event event{};
     event.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
     event.window.windowID = window_;
@@ -178,27 +193,33 @@ void TouchInput::Drain(const Dispatch& dispatch) {
         switch (action.type) {
         case ActionType::Tap:
         case ActionType::DoubleTap:
-        case ActionType::TwoFingerTap: {
-            const Uint8 button = action.type == ActionType::TwoFingerTap ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-            float x = action.x, y = action.y;
-            if (button == SDL_BUTTON_LEFT && gTapSnap) gTapSnap(x, y);
-            Move(x, y);
-            Button(button, true);
-            Button(button, false);
+            HandleSingleTap(action, action.type == ActionType::DoubleTap);
             break;
-        }
+        case ActionType::TwoFingerTap:
+            lastTapWasChip_ = false;
+            RightClickAt(action.x, action.y);
+            break;
         case ActionType::DragBegin:
         case ActionType::HoldDragBegin:
+            lastTapWasChip_ = false;
+            // A finger that starts on a chip never drags the park.
+            ignoreDrag_ = ChipAt(action.x, action.y) != 0;
+            if (ignoreDrag_) break;
             Move(action.x, action.y);
             Button(SDL_BUTTON_LEFT, true);
             break;
         case ActionType::DragMove:
         case ActionType::HoldDragMove:
         case ActionType::LongPress:
+            if (ignoreDrag_ && action.type != ActionType::LongPress) break;
             Move(action.x, action.y);
             break;
         case ActionType::DragEnd:
         case ActionType::HoldDragEnd:
+            if (ignoreDrag_) {
+                ignoreDrag_ = false;
+                break;
+            }
             Button(SDL_BUTTON_LEFT, false);
             break;
         case ActionType::TwoFingerPan:
@@ -230,6 +251,102 @@ void TouchInput::Drain(const Dispatch& dispatch) {
             return;
         }
     }
+}
+
+
+// ---- confirm style: previews, chips and the taps that must not repeat ----
+
+Insets TouchInput::SafeInsets() const {
+    Insets insets;
+    SDL_Window* window = SDL_GetWindowFromID(window_);
+    SDL_Rect safe{};
+    int width = 0, height = 0;
+    if (window != nullptr && SDL_GetWindowSafeArea(window, &safe) && SDL_GetWindowSize(window, &width, &height) &&
+        safe.w > 0 && safe.h > 0) {
+        insets.left = static_cast<float>(safe.x);
+        insets.top = static_cast<float>(safe.y);
+        insets.right = static_cast<float>(std::max(0, width - safe.x - safe.w));
+        insets.bottom = static_cast<float>(std::max(0, height - safe.y - safe.h));
+    }
+    return insets;
+}
+
+int TouchInput::ChipAt(float x, float y) const {
+    if (!chipsShown_) return 0;
+    const OverlayState& overlay = Overlay();
+    if (overlay.chips.confirm.Contains(x, y)) return 1;
+    if (overlay.chips.cancel.Contains(x, y)) return 2;
+    return 0;
+}
+
+void TouchInput::UpdateTool() {
+    const bool armed = gToolArmed && gToolArmed();
+    if (armed != toolArmed_) {
+        toolArmed_ = armed;
+        EndPreview();   // a tool coming or going starts the preview over
+    }
+    const bool show = armed && previewHeld_ && gConfirmStyle != ConfirmStyle::Gestures && width_ > 1 && height_ > 1;
+    OverlayState& overlay = Overlay();
+    if (show) overlay.chips = PlaceChips(previewX_, previewY_, width_, height_, SafeInsets(), overlay.rtl);
+    chipsShown_ = show;
+    overlay.chipsVisible = show;
+    if (!show) overlay.pressed = 0;
+}
+
+void TouchInput::EndPreview() {
+    if (!previewHeld_) return;
+    previewHeld_ = false;
+    chipsShown_ = false;
+    Overlay().chipsVisible = false;
+    if (gesture_.ContactCount() == 0) Leave();
+}
+
+void TouchInput::Preview(float x, float y) {
+    Move(x, y);   // the game's ghost follows the pointer; no button
+    previewHeld_ = true;
+    previewX_ = x;
+    previewY_ = y;
+}
+
+void TouchInput::ClickAt(float x, float y) {
+    Move(x, y);
+    Button(SDL_BUTTON_LEFT, true);
+    Button(SDL_BUTTON_LEFT, false);
+}
+
+void TouchInput::RightClickAt(float x, float y) {
+    Move(x, y);
+    Button(SDL_BUTTON_RIGHT, true);
+    Button(SDL_BUTTON_RIGHT, false);
+}
+
+void TouchInput::HandleSingleTap(const Action& action, bool doubleTap) {
+    // The second tap of a double tap that began on a chip belongs to the chip: whatever it did is done.
+    if (doubleTap && lastTapWasChip_) {
+        lastTapWasChip_ = false;
+        return;
+    }
+    lastTapWasChip_ = false;
+    float x = action.x, y = action.y;
+    if (const int chip = ChipAt(x, y)) {
+        lastTapWasChip_ = true;
+        if (chip == 1) ClickAt(previewX_, previewY_);        // Place
+        else RightClickAt(previewX_, previewY_);              // Cancel: the game's own right click
+        return;
+    }
+    // With a placement or paint tool armed, a tap on the park previews; a tap on one of the game's panels is a click as ever.
+    const bool onPark = !gPointIsPark || gPointIsPark(x, y);
+    if (toolArmed_ && onPark) {
+        const bool nearPreview = previewHeld_ && std::hypot(x - previewX_, y - previewY_) <= kDoubleTapReach;
+        if (doubleTap && nearPreview && gConfirmStyle != ConfirmStyle::Chips) {
+            ClickAt(previewX_, previewY_);   // the double tap places what the first tap previewed
+            return;
+        }
+        Preview(x, y);
+        return;
+    }
+    if (gTapSnap) gTapSnap(x, y);
+    ClickAt(x, y);
 }
 
 } // namespace tpw::touch

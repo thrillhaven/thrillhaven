@@ -39,6 +39,10 @@
 #include "platform/indirectx.h"
 #include "platform/macdoze.h"
 #include "path_text.h"
+#ifdef TPW_TOUCH_INPUT
+#include "touch/overlay.h"
+#include "touch/touch_input.h"
+#endif
 
 namespace {
 tpw::Window gWindow;
@@ -250,6 +254,33 @@ void GameToMouse(double gameX, double gameY, double& x, double& y) {
     fit::GameToWindow(LetterboxInPoints(), gFit.gameWide, gFit.gameHigh, gameX, gameY, x, y);
 }
 
+#ifdef TPW_TOUCH_INPUT
+// Touch's overlay (platform/touch/overlay.h): where a window point lands on the frame about to be presented.
+bool OverlayPlacement(OverlayPlace& place) {
+    if (!gWindowMade) return false;
+    int pointsWide = 0, pointsHigh = 0, pixelsWide = 0, pixelsHigh = 0;
+    SDL_GetWindowSize(gWindow.sdl, &pointsWide, &pointsHigh);
+    SDL_GetWindowSizeInPixels(gWindow.sdl, &pixelsWide, &pixelsHigh);
+    if (pointsWide <= 0 || pointsHigh <= 0 || pixelsWide <= 0 || pixelsHigh <= 0) return false;
+    if (gFit.wanted) {   // the game's pixels, through the letterbox
+        const fit::Rect box = LetterboxInPoints();
+        if (box.width <= 0.0 || box.height <= 0.0) return false;
+        place.scaleX = static_cast<float>(gFit.gameWide / box.width);
+        place.scaleY = static_cast<float>(gFit.gameHigh / box.height);
+        place.offsetX = static_cast<float>(-box.left * place.scaleX);
+        place.offsetY = static_cast<float>(-box.top * place.scaleY);
+        place.surfaceWide = gFit.gameWide;
+        place.surfaceHigh = gFit.gameHigh;
+        return true;
+    }
+    place.scaleX = static_cast<float>(pixelsWide) / static_cast<float>(pointsWide);
+    place.scaleY = static_cast<float>(pixelsHigh) / static_cast<float>(pointsHigh);
+    place.surfaceWide = pixelsWide;
+    place.surfaceHigh = pixelsHigh;
+    return true;
+}
+#endif
+
 bool CursorPlacement(CursorPlace& place) {
     if (!gWindowMade) return false;
     float mouseX = 0.0f, mouseY = 0.0f;
@@ -358,6 +389,9 @@ void SwapBuffers() {
     if (!gWindowMade || !gfx::Created()) return;
     gfx::BeginPresent();
     DrawCursorOverlay();
+#ifdef TPW_TOUCH_INPUT
+    if (touch::gEnabled) touch::DrawOverlay();   // touch's chips, over the cursor
+#endif
     if (!config().dumpFramesDir.empty()) DumpFrame();
     int pixelsWide = 0, pixelsHigh = 0;
     SDL_GetWindowSizeInPixels(gWindow.sdl, &pixelsWide, &pixelsHigh);

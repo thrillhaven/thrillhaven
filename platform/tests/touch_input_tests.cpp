@@ -4,9 +4,12 @@
 #include "platform.h"
 #include "platform/interfacelib.h"
 #include "platform/samsutils.h"
+#include "touch/chips.h"
+#include "touch/overlay.h"
 #include "touch/touch_input.h"
 
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +44,7 @@ struct Recorder : SamsUtilities::UGamework {
     bool releaseLongPress = false;
     bool cancelDuringDrag = false;
     bool loseFocusAfterHover = false;
+    std::function<void(int)> onPass;   // runs in Process with the pass number: a later tap, or the game changing its tool
     Recorder() : UGamework(0) {}
 
     static std::string At(const SamsUtilities::UEvent& event) {
@@ -90,6 +94,7 @@ struct Recorder : SamsUtilities::UGamework {
                 Check(SDL_PushEvent(&loss), "inject focus loss before the press");
             }
         }
+        if (onPass) onPass(pass);
         if (pass == 2 && cancelDuringDrag)
             Check(tpw::test::PushFingerSequence(SDL_GetWindowID(window), SDL_GetTicksNS(),
                                                {{Cancel, 1, 0, 0, 0}}), "inject cancel after the press");
@@ -257,6 +262,161 @@ int main(int argc, char** argv) {
                  {"move 120,120", "down 0 120,120", "move 220,120", "move 320,120", "up 0 320,120", "leave 4"});
         Check(asked == 0, "no snap for a drag");
         tpw::touch::gTapSnap = nullptr;
+    }
+    {   // confirm style: previews, chips, double taps (platform/touch/chips.h)
+        using tpw::touch::ConfirmStyle;
+        bool armed = true, onPark = true;
+        tpw::touch::gToolArmed = [&] { return armed; };
+        tpw::touch::gPointIsPark = [&](float, float) { return onPark; };
+        // Where the chips sit for a preview at the window point (100, 60): the same geometry the code uses.
+        const tpw::touch::ChipRects chips = tpw::touch::PlaceChips(100, 60, 400, 240, {}, false);
+        const float confirmX = chips.confirm.CentreX() / 400, confirmY = chips.confirm.CentreY() / 240;
+        const float cancelX = chips.cancel.CentreX() / 400, cancelY = chips.cancel.CentreY() / 240;
+        auto count = [](const Recorder& game, const std::string& prefix) {
+            int n = 0;
+            for (const auto& line : game.log) n += line.rfind(prefix, 0) == 0;
+            return n;
+        };
+        auto tapLater = [&](Recorder& game, int atPass, float x, float y, int secondTap = 0) {
+            game.onPass = [&, atPass, x, y, secondTap](int pass) {
+                if (pass != atPass) return;
+                if (secondTap) Check(Queue({{Down, 5, x, y, 0}, {Up, 5, x, y, 35}, {Down, 6, x, y, 140}, {Up, 6, x, y, 190}}), "enqueue a double tap");
+                else Check(Queue({{Down, 5, x, y, 0}, {Up, 5, x, y, 35}}), "enqueue a later tap");
+            };
+        };
+
+        tpw::touch::gConfirmStyle = ConfirmStyle::Both;
+        {
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue a tap with a tool armed");
+            Run(game);
+            Expect(game, "a tap with a tool armed previews: the pointer moves, nothing is pressed and the pointer stays",
+                   {"move 120,120"});
+            Check(tpw::touch::Overlay().chipsVisible, "the chips show after a preview");
+        }
+        tpw::touch::Overlay() = {};
+        {
+            Recorder game;
+            tapLater(game, 6, confirmX, confirmY);
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue the preview tap");
+            Run(game, 16);
+            Expect(game, "the Place chip clicks at the preview point and the tap never reaches the world",
+                   {"move 120,120", "move 120,120", "down 0 120,120", "up 0 120,120"});
+        }
+        tpw::touch::Overlay() = {};
+        {
+            Recorder game;
+            tapLater(game, 6, cancelX, cancelY);
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue the preview tap");
+            Run(game, 16);
+            Expect(game, "the Cancel chip is the game's right click at the preview point",
+                   {"move 120,120", "move 120,120", "down 1 120,120", "up 1 120,120"});
+        }
+        tpw::touch::Overlay() = {};
+        {
+            Recorder game;
+            tapLater(game, 6, confirmX, confirmY, 1);
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue the preview tap");
+            Run(game, 16);
+            Check(count(game, "down 0") == 1 && count(game, "up 0") == 1, "a double tap on the Place chip places once, never twice");
+        }
+        tpw::touch::Overlay() = {};
+        {
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40}, {Down, 2, .25f, .25f, 140}, {Up, 2, .25f, .25f, 190}}),
+                  "enqueue a double tap with a tool armed");
+            Run(game);
+            Check(count(game, "down 0") == 1 && count(game, "up 0") == 1, "a double tap places once: the first tap only previewed");
+        }
+        tpw::touch::Overlay() = {};
+        {
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40}, {Down, 2, .75f, .25f, 140}, {Up, 2, .75f, .25f, 190}}),
+                  "enqueue two taps far apart");
+            Run(game);
+            Check(count(game, "down") == 0, "taps in two places are two previews, never a placement");
+        }
+        tpw::touch::Overlay() = {};
+        {   // a finger that begins on a chip does not drag the park
+            Recorder game;
+            game.onPass = [&](int pass) {
+                if (pass == 6) Check(Queue({{Down, 5, confirmX, confirmY, 0}, {Move, 5, confirmX + .1f, confirmY, 30}, {Up, 5, confirmX + .1f, confirmY, 60}}), "enqueue a drag from a chip");
+            };
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue the preview tap");
+            Run(game, 16);
+            Check(count(game, "down") == 0, "a drag that starts on a chip presses nothing in the park");
+        }
+        tpw::touch::Overlay() = {};
+        {   // the chips cannot appear and the tool going away ends the preview
+            Recorder game;
+            game.onPass = [&](int pass) { if (pass == 5) armed = false; };
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue the preview tap");
+            Run(game, 16);
+            Check(!tpw::touch::Overlay().chipsVisible, "the chips go when the game's tool is done");
+            Check(count(game, "leave") == 1, "the pointer leaves once the preview is over");
+            armed = true;
+        }
+        tpw::touch::Overlay() = {};
+        {   // a tap on one of the game's panels is a click even with a tool armed
+            onPark = false;
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue a tap on a panel");
+            Run(game);
+            Expect(game, "with the tool armed a tap on a panel is a click", {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 4"});
+            onPark = true;
+        }
+        tpw::touch::Overlay() = {};
+        {   // the first tap clicked (no tool yet) and armed one: the second tap of the double tap must not place at once
+            armed = false;
+            Recorder game;
+            const Uint64 first = SDL_GetTicksNS();
+            game.onPass = [&, first](int pass) {
+                if (pass != 3) return;
+                armed = true;   // the first tap's click armed a tool; the second tap comes after it
+                Check(Queue({{Down, 2, .25f, .25f, 140}, {Up, 2, .25f, .25f, 190}}, first), "enqueue the second tap of the double tap");
+            };
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40}}, first), "enqueue a first tap that arms a tool");
+            Run(game);
+            Check(count(game, "down 0") == 1, "a double tap that armed a tool places nothing with its second tap");
+            armed = true;
+        }
+        tpw::touch::Overlay() = {};
+        {   // two fingers: the right click, and a short pan never buys or cancels
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Up, 1, .25f, .25f, 50}, {Up, 2, .75f, .25f, 70}}),
+                  "enqueue a two finger tap with a tool armed");
+            Run(game);
+            Check(count(game, "down 1") == 1, "a two finger tap is the right click cancel with a tool armed");
+            Recorder pan;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Move, 1, .275f, .25f, 400}, {Up, 1, .275f, .25f, 410}, {Up, 2, .75f, .25f, 420}}),
+                  "enqueue a short two finger pan with a tool armed");
+            Run(pan);
+            Expect(pan, "a short pan with a tool armed presses nothing", {});
+        }
+        tpw::touch::Overlay() = {};
+        tpw::touch::gConfirmStyle = ConfirmStyle::Chips;
+        {
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40}, {Down, 2, .25f, .25f, 140}, {Up, 2, .25f, .25f, 190}}),
+                  "enqueue a double tap in chips only");
+            Run(game);
+            Check(count(game, "down") == 0, "in chips only a double tap never places");
+            Check(tpw::touch::Overlay().chipsVisible, "chips only shows the chips");
+        }
+        tpw::touch::Overlay() = {};
+        tpw::touch::gConfirmStyle = ConfirmStyle::Gestures;
+        {
+            Recorder game;
+            Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 40}, {Down, 2, .25f, .25f, 140}, {Up, 2, .25f, .25f, 190}}),
+                  "enqueue a double tap in gestures only");
+            Run(game);
+            Check(count(game, "down 0") == 1 && count(game, "up 0") == 1, "gestures only: the double tap places once");
+            Check(!tpw::touch::Overlay().chipsVisible, "gestures only shows no chips");
+        }
+        tpw::touch::Overlay() = {};
+        tpw::touch::gConfirmStyle = ConfirmStyle::Both;
+        tpw::touch::gToolArmed = nullptr;
+        tpw::touch::gPointIsPark = nullptr;
     }
     Sequence("pinch expands through two wheel steps, then contracts one",
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Move, 2, .8125f, .25f, 30},
