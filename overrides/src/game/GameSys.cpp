@@ -1040,8 +1040,11 @@ void CreateRestartParkSaveGame() {
 // random numbers, changes no game state and writes nothing the game reads. Without TPW_TEST_DIGEST_OUT it does nothing.
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 #include "platform/arena.h"
+#include "MapCell.h"
+#include "AdvisorQueue.h"
 #include "World.h"
 #include "ThingReceivers.h"
 
@@ -1055,6 +1058,8 @@ namespace {
 struct Digest {
     bool initialised = false;
     FILE* out = nullptr;
+    FILE* things = nullptr;
+    const char* path = nullptr;
     int32_t fullEvery = 100;
     int32_t lastEmitted = -1;
 };
@@ -1092,12 +1097,94 @@ uint64_t WorldStateHash(uint32_t& size) {
     return Fnv(kFnvBasis, buffer.data(), buffer.size());
 }
 
+// One serialised piece into its own memory file, hashed. `piece` runs the piece's Serialise on the file.
+template<class Piece> uint64_t PieceHash(Piece piece, std::vector<uint8_t>* keep = nullptr) {
+    tpw::ArenaHeld<bfl::FileSystem::CMemFile> held;
+    bfl::FileSystem::CMemFile& file = *held;
+    if (!file.Open(0x200).Succeeded()) return 0;
+    piece(&file);
+    const int32_t bytes = file.GetSize();
+    std::vector<uint8_t> buffer(static_cast<size_t>(bytes));
+    file.Seek(0, 0);
+    file.Read(buffer.data(), static_cast<uint32_t>(bytes));
+    file.Close();
+    const uint64_t hash = Fnv(kFnvBasis, buffer.data(), buffer.size());
+    if (keep != nullptr) *keep = std::move(buffer);
+    return hash;
+}
+std::vector<uint8_t>* gKeep = nullptr;   // when set, the next thing's serialised bytes are kept here (the dump of one thing)
+template<class Thing> uint64_t ThingHash(void* thing) {
+    return PieceHash([thing](void* file) { static_cast<Thing*>(thing)->Serialise(file, 1, 1, 2); }, gKeep);
+}
+uint64_t OneThingHash(void* thing, uint32_t kind) {
+    switch (kind) {
+    case 1: return ThingHash<CPerson>(thing);
+    case 3: return ThingHash<CObject>(thing);
+    case 4: return ThingHash<CMechanic>(thing);
+    case 5: return ThingHash<CHandyman>(thing);
+    case 6: return ThingHash<CEntertainer>(thing);
+    case 7: return ThingHash<CGuard>(thing);
+    case 8: return ThingHash<CResearcher>(thing);
+    case 9: return ThingHash<CStaffHQ>(thing);
+    case 10: return ThingHash<CMechanicHQ>(thing);
+    case 11: return ThingHash<CAdvisor>(thing);
+    case 12: return ThingHash<CTagSystem>(thing);
+    case 13: return ThingHash<CParkAnalyser>(thing);
+    case 14: return ThingHash<CResearchLab>(thing);
+    case 15: return ThingHash<CWeather>(thing);
+    case 16: return ThingHash<CBankAccount>(thing);
+    case 17: return ThingHash<CUIMsgReceiver>(thing);
+    case 19: return ThingHash<CChallengeHQ>(thing);
+    default: return 0;
+    }
+}
+
+// The pieces of the world's save, each on its own, so a differing full hash can be told to a section (control manager, macro AI,
+// map) and, for the things, to one thing: the per-thing hashes go to "<out>.things".
+void EmitSections(Digest& d, int32_t tick) {
+    const uint64_t control = PieceHash([](void* file) { gGameWorld->GetControlManager()->Serialise(file, 1, 1, 2); });
+    const uint64_t macro = PieceHash([](void* file) { reinterpret_cast<CMacroAI*>(gGameWorld)->Serialise(file, 1, 1, 2); });
+    const uint64_t map = PieceHash([](void* file) { gGameWorld->GetMap()->Serialise(file, 1, 1, 2); });
+    std::fprintf(d.out, " sec_control=%016llx sec_macro=%016llx sec_map=%016llx", static_cast<unsigned long long>(control),
+                 static_cast<unsigned long long>(macro), static_cast<unsigned long long>(map));
+    uint64_t perKind[20] = {0};
+    for (CThingArrayEntry* entry = gUsedThingHead; entry != nullptr; entry = entry->mNextUsed) {
+        const CThing* thing = static_cast<const CThing*>(entry->mThing);
+        if (thing == nullptr || thing->mKind >= 20) continue;
+        std::vector<uint8_t> kept;
+        const char* dumpId = std::getenv("TPW_TEST_DIGEST_DUMP_ID");   // a thing id: its serialised bytes go to <out>.thing<id>.t<tick>.bin
+        const bool dump = dumpId != nullptr && static_cast<unsigned>(std::atoi(dumpId)) == thing->mThingId && d.path != nullptr;
+        gKeep = dump ? &kept : nullptr;
+        const uint64_t hash = OneThingHash(entry->mThing, thing->mKind);
+        gKeep = nullptr;
+        if (dump) {
+            char name[512];
+            std::snprintf(name, sizeof(name), "%s.thing%u.t%d.bin", d.path, static_cast<unsigned>(thing->mThingId), static_cast<int>(tick));
+            if (FILE* bin = std::fopen(name, "wb")) {
+                std::fwrite(kept.data(), 1, kept.size(), bin);
+                std::fclose(bin);
+            }
+        }
+        perKind[thing->mKind] = Fnv(perKind[thing->mKind] ? perKind[thing->mKind] : kFnvBasis, &hash, sizeof(hash));
+        if (d.things != nullptr)
+            std::fprintf(d.things, "tick=%d id=%u kind=%u hash=%016llx\n", static_cast<int>(tick), static_cast<unsigned>(thing->mThingId),
+                         static_cast<unsigned>(thing->mKind), static_cast<unsigned long long>(hash));
+    }
+    for (uint32_t kind = 0; kind < 20; ++kind)
+        if (perKind[kind] != 0) std::fprintf(d.out, " sec_kind%u=%016llx", static_cast<unsigned>(kind), static_cast<unsigned long long>(perKind[kind]));
+}
+
 void Emit(bool atLoopEnd) {
     Digest& d = D();
     if (!d.initialised) {
         d.initialised = true;
         const char* path = std::getenv("TPW_TEST_DIGEST_OUT");
-        if (path != nullptr && path[0] != 0) d.out = std::fopen(path, "w");
+        if (path != nullptr && path[0] != 0) {
+            d.out = std::fopen(path, "w");
+            d.path = path;
+            const std::string thingsPath = std::string(path) + ".things";
+            d.things = std::fopen(thingsPath.c_str(), "w");
+        }
         const char* every = std::getenv("TPW_TEST_DIGEST_FULL_EVERY");
         if (every != nullptr) d.fullEvery = std::atoi(every);
     }
@@ -1130,6 +1217,7 @@ void Emit(bool atLoopEnd) {
         uint32_t size = 0;
         const uint64_t hash = WorldStateHash(size);
         std::fprintf(d.out, " fullsize=%u fullhash=%016llx", static_cast<unsigned>(size), static_cast<unsigned long long>(hash));
+        EmitSections(d, gTickCount);
     }
     std::fprintf(d.out, " | pass=%d at=%s now=%d ticktime=%d turntime=%d\n", static_cast<int>(::tpw::CurrentPass()),
                  atLoopEnd ? "end" : "top", static_cast<int>(gTickNow), static_cast<int>(gTickTime), static_cast<int>(gLastTurnTime));
