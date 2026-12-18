@@ -146,6 +146,8 @@ inline int TouchSizeChoice(std::string_view value) {
 // launcher.ini's key for the Settings box's "Touch confirm": how a placement is confirmed with touch. "gestures": a double
 // tap places and a two finger tap cancels; "both" (absent): those and Confirm and Cancel chips; "chips": the chips only.
 inline constexpr const char* kTouchConfirmKey = "touch_confirm";
+// launcher.ini's key for the touch hint card: "1" once the player has tapped Got it on it. Written by the game, kept by the launcher.
+inline constexpr const char* kTouchHintSeenKey = "touch_hint_seen";
 inline constexpr const char* kTouchConfirmValues[] = {"gestures", "both", "chips"};
 inline int TouchConfirmChoice(std::string_view value) {
     if (value == kTouchConfirmValues[0]) return 0;
