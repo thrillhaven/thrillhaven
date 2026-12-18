@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.6 (not released yet)
+## 0.1.0 (not released yet)
 
 ### New Features
 
