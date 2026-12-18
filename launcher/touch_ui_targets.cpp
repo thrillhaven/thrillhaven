@@ -6,15 +6,18 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 
 #include "Game.h"
 #include "InterfaceWindow.h"
 #include "LLCellSystem.h"
 #include "Mouse.h"
+#include "keyboard.h"
 #include "UI_Base.h"
 #include "platform.h"
 #include "touch/touch_input.h"
+#include "touch/overlay.h"
 #include "ui_controls.h"
 #include "TPMain.h"
 #include "ui_main.h"
@@ -307,6 +310,49 @@ std::vector<FoundTarget> CollectGameTargets() {
     std::vector<FoundTarget> found;
     if (gUIRootWindow != nullptr) Walk(gUIRootWindow, 0, found);
     return found;
+}
+
+// ---- the hotkey strip, the hint card and the on-screen keyboard ----
+
+namespace {
+bool gHintSeen = true;   // no hint card until the launcher says it has not been dismissed
+
+// A strip key goes to the one table that owns it, down then up (the entries act on the down).
+void SendStripKey(const KeyBinding& binding) {
+    CKeyTable* table = binding.table == KeyTable::System ? gKeyTable : binding.table == KeyTable::Game ? gKeyTableGame
+                       : binding.table == KeyTable::Shortcuts ? gKeyTableShortcuts : nullptr;
+    if (table == nullptr) return;
+    table->KeyDown(binding.key, binding.modifiers);
+    table->KeyUp(binding.key, binding.modifiers);
+}
+
+// The on-screen keyboard (SDL text input; the Steam keyboard on a Deck): for a text field the game is editing, or when the
+// player asked for it with the strip. Never for the park.
+void UpdateTextInput() {
+    SDL_Window* window = SDL_GetKeyboardFocus();
+    if (window == nullptr) return;
+    const bool editing = gUIKeyboardWindow != nullptr && gUIKeyboardWindow->WhatAmI() == 5;   // an edit box
+    switch (NextTextInputStep(editing, Overlay().keyboardAsked, SDL_TextInputActive(window))) {
+    case TextInputStep::Start: SDL_StartTextInput(window); break;
+    case TextInputStep::Stop: SDL_StopTextInput(window); break;
+    case TextInputStep::Keep: break;
+    }
+}
+}  // namespace
+
+void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen) {
+    gHintSeen = hintSeen;
+    gStripShown = &InPark;
+    gStripKey = &SendStripKey;
+    gHintDismissed = [saveHintSeen = std::move(saveHintSeen)] {
+        gHintSeen = true;
+        if (saveHintSeen) saveHintSeen();
+    };
+    gEachPass = [previous = gEachPass] {
+        if (previous) previous();
+        Overlay().hintVisible = !gHintSeen && InPark();
+        UpdateTextInput();
+    };
 }
 
 void UseGameWindowTargets() {

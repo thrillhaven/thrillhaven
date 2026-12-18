@@ -418,6 +418,135 @@ int main(int argc, char** argv) {
         tpw::touch::gToolArmed = nullptr;
         tpw::touch::gPointIsPark = nullptr;
     }
+    {   // the hotkey strip and the hint card
+        using namespace tpw::touch;
+        const StripLayout strip = PlaceStrip(400, 240, {}, false);
+        std::vector<KeyBinding> sent;
+        gStripShown = [] { return true; };
+        gStripKey = [&](const KeyBinding& binding) { sent.push_back(binding); };
+        auto centre = [&](int i, float& x, float& y) { x = strip.cell[i].CentreX() / 400; y = strip.cell[i].CentreY() / 240; };
+        auto tapLater = [&](Recorder& game, int atPass, float x, float y, bool twice) {
+            game.onPass = [&, atPass, x, y, twice](int pass) {
+                if (pass != atPass) return;
+                if (twice) Check(Queue({{Down, 5, x, y, 0}, {Up, 5, x, y, 35}, {Down, 6, x, y, 140}, {Up, 6, x, y, 190}}), "enqueue a double tap on the strip");
+                else Check(Queue({{Down, 5, x, y, 0}, {Up, 5, x, y, 35}}), "enqueue a tap on the strip");
+            };
+        };
+        const StripButton keyed[] = {StripButton::Map, StripButton::RotateLeft, StripButton::RotateRight, StripButton::Pause, StripButton::Cancel};
+        for (const StripButton button : keyed) {
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(button), x, y);
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}}), "enqueue a strip tap");
+            Run(game);
+            const KeyBinding want = BindingFor(button);
+            Check(sent.size() == 1 && sent[0].table == want.table && sent[0].key == want.key && sent[0].modifiers == want.modifiers,
+                  "a strip button sends its key on its table once");
+            Check(game.log.empty(), "a strip tap clicks nothing in the park");
+        }
+        {   // a double tap on one button is one key
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::Pause), x, y);
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}, {Down, 2, x, y, 140}, {Up, 2, x, y, 190}}), "enqueue a double tap on Pause");
+            Run(game);
+            Check(sent.size() == 1, "a double tap on a strip button sends the key once");
+            Check(game.log.empty(), "and clicks nothing in the park");
+        }
+        {   // two taps on the same button a moment apart: the duplicate filter lets one through
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::Map), x, y);
+            tapLater(game, 6, x, y, false);
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}}), "enqueue the first Map tap");
+            Run(game, 16);
+            Check(sent.size() <= 2 && !sent.empty(), "Map taps reach the game");
+        }
+        {   // the Keyboard button asks for the on-screen keyboard and asks again to put it away; it sends no key
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::Keyboard), x, y);
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}}), "enqueue a Keyboard tap");
+            Run(game);
+            Check(Overlay().keyboardAsked && sent.empty(), "Keyboard asks for the keyboard and sends no key");
+            Recorder again;
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}}), "enqueue a second Keyboard tap");
+            Run(again);
+            Check(!Overlay().keyboardAsked, "a second tap puts it away");
+        }
+        {   // press feedback while a finger is on a button, gone at the lift
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::RotateLeft), x, y);
+            const int wanted = static_cast<int>(StripButton::RotateLeft);
+            bool pressedWhileDown = false, clearAfterLift = false;
+            game.onPass = [&](int pass) {
+                if (pass == 5) pressedWhileDown = Overlay().pressedStrip == wanted;
+                if (pass == 5) Check(Queue({{Up, 1, x, y, 0}}), "enqueue the lift");
+                if (pass == 9) clearAfterLift = Overlay().pressedStrip == -1;
+            };
+            Check(Queue({{Down, 1, x, y, 0}}), "enqueue a finger down on a strip button");
+            Run(game, 12);
+            Check(pressedWhileDown, "the button shows pressed while the finger is on it");
+            Check(clearAfterLift, "and not after the lift");
+        }
+        {   // a drag that starts on the strip does not drag the park or press a key
+            sent.clear();
+            Overlay() = {};
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::Map), x, y);
+            Check(Queue({{Down, 1, x, y, 0}, {Move, 1, x - .1f, y, 30}, {Move, 1, x - .2f, y, 60}, {Up, 1, x - .2f, y, 90}}), "enqueue a drag from the strip");
+            Run(game);
+            Check(game.log.empty() || game.log.front().rfind("down", 0) != 0, "a drag from the strip presses nothing in the park");
+            Check(sent.empty(), "and sends no key");
+        }
+        {   // not in the park: no strip, so the tap is an ordinary click
+            sent.clear();
+            Overlay() = {};
+            gStripShown = [] { return false; };
+            Recorder game;
+            float x, y;
+            centre(static_cast<int>(StripButton::Map), x, y);
+            Check(Queue({{Down, 1, x, y, 0}, {Up, 1, x, y, 35}}), "enqueue a tap where the strip would be");
+            Run(game);
+            Check(sent.empty() && !Overlay().stripVisible, "with the strip hidden nothing is sent");
+            Check(game.log.size() >= 2, "and the tap is a click");
+            gStripShown = [] { return true; };
+        }
+        {   // the hint card: a tap on Got it dismisses it once and tells the launcher; the rest of the card swallows taps
+            sent.clear();
+            Overlay() = {};
+            int dismissed = 0;
+            gHintDismissed = [&] { ++dismissed; };
+            Overlay().hintVisible = true;
+            const HintLayout hint = PlaceHint(400, 240, {});
+            Recorder body;
+            Check(Queue({{Down, 1, hint.card.left / 400 + .01f, hint.card.top / 240 + .01f, 0}, {Up, 1, hint.card.left / 400 + .01f, hint.card.top / 240 + .01f, 35}}), "enqueue a tap on the card");
+            Run(body);
+            Check(body.log.empty() && dismissed == 0 && Overlay().hintVisible, "a tap on the card's body dismisses nothing and clicks nothing");
+            Recorder ok;
+            const float okX = hint.ok.CentreX() / 400, okY = hint.ok.CentreY() / 240;
+            Check(Queue({{Down, 1, okX, okY, 0}, {Up, 1, okX, okY, 35}, {Down, 2, okX, okY, 140}, {Up, 2, okX, okY, 190}}), "enqueue a double tap on Got it");
+            Run(ok);
+            Check(dismissed == 1 && !Overlay().hintVisible, "Got it dismisses the card once");
+            Check(ok.log.empty(), "and nothing is clicked under it");
+            gHintDismissed = nullptr;
+        }
+        Overlay() = {};
+        gStripShown = nullptr;
+        gStripKey = nullptr;
+    }
     Sequence("pinch expands through two wheel steps, then contracts one",
              {{Down, 1, .25f, .25f, 0}, {Down, 2, .75f, .25f, 10}, {Move, 2, .8125f, .25f, 30},
               {Move, 2, .75f, .25f, 50}, {Up, 1, .25f, .25f, 70}, {Up, 2, .75f, .25f, 80}},

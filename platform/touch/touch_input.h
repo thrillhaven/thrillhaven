@@ -1,6 +1,7 @@
 #pragma once
 
 #include "chips.h"
+#include "hotstrip.h"
 #include "gesture.h"
 #include <SDL3/SDL.h>
 #include <deque>
@@ -22,6 +23,12 @@ extern std::function<void()> gEachPass;
 extern ConfirmStyle gConfirmStyle;
 extern std::function<bool()> gToolArmed;
 extern std::function<bool(float x, float y)> gPointIsPark;   // empty: every point is the park
+
+// The hotkey strip: whether it shows now (the park is in view), what a press of a strip button asks of the game (the binding after
+// the duplicate filter), and what the player's tap on the hint card's Got it leaves behind (the launcher saves it).
+extern std::function<bool()> gStripShown;
+extern std::function<void(const KeyBinding&)> gStripKey;
+extern std::function<void()> gHintDismissed;
 
 class TouchInput {
 public:
@@ -48,6 +55,9 @@ private:
     void Preview(float x, float y);
     void EndPreview();
     void UpdateTool();
+    int OverlayAt(float x, float y) const;   // 1 + strip button, 100 the hint's Got it, 101 the rest of the card, 0 none
+    bool HandleOverlayTap(float x, float y);
+    SDL_Window* TargetWindow() const;
     int ChipAt(float x, float y) const;   // 1 Confirm, 2 Cancel, 0 none (only while chips show)
     Insets SafeInsets() const;
     void Deliver(const SDL_Event& event, const Dispatch& dispatch);
@@ -72,6 +82,8 @@ private:
     bool lastTapWasChip_ = false;
     bool ignoreDrag_ = false;
     int pressedChip_ = 0;
+    int pressedOverlay_ = 0;
+    KeyFilter keyFilter_;
 };
 
 } // namespace tpw::touch

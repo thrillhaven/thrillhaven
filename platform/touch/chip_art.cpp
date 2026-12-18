@@ -54,7 +54,95 @@ void Paint(Bitmap& bitmap, Colour top, Colour bottom, float y0, float y1, Shape 
         }
 }
 
+// A mask's letters in a colour with its dark shadow, its top left at (ox, oy).
+void BlitMask(Bitmap& bitmap, const Mask& mask, int ox, int oy, Colour colour, Colour shadow, int shadowDrop) {
+    if (mask.width <= 0 || mask.height <= 0 || mask.alpha.empty()) return;
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 0 && shadowDrop <= 0) continue;
+        const Colour c = pass == 0 ? shadow : colour;
+        const int dy = pass == 0 ? shadowDrop : 0;
+        for (int y = 0; y < mask.height; ++y)
+            for (int x = 0; x < mask.width; ++x) {
+                const int px = ox + x, py = oy + y + dy;
+                if (px < 0 || py < 0 || px >= bitmap.width || py >= bitmap.height) continue;
+                Over(bitmap.Pixel(px, py), c, mask.alpha[static_cast<size_t>(y) * mask.width + x] / 255.0f * (pass == 0 ? 0.6f : 1.0f));
+            }
+    }
+}
+
+Bitmap Blank(int width, int height) {
+    Bitmap bitmap;
+    bitmap.width = std::max(width, 1);
+    bitmap.height = std::max(height, 1);
+    bitmap.rgba.assign(static_cast<size_t>(bitmap.width) * bitmap.height * 4, 0);
+    return bitmap;
+}
+
 }  // namespace
+
+Bitmap RenderStripButton(int width, int height, const Mask* glyph, const Mask* label, bool pressed) {
+    Bitmap bitmap = Blank(width, height);
+    const float w = static_cast<float>(bitmap.width), h = static_cast<float>(bitmap.height);
+    const float s = h / 72.0f;
+    const bool hasLabel = label != nullptr && label->width > 0;
+    const float diameter = h * (hasLabel ? 0.58f : 0.7f);
+    const float cx = w * 0.5f, cy = hasLabel ? h * 0.1f + diameter * 0.5f + 2.0f * s : h * 0.5f;
+    float radius = diameter * 0.5f, faceY = cy;
+    // The housing ring, then the lip the face stands on (gone while pressed), then the face.
+    Paint(bitmap, Hex(0x071a30), Hex(0x071a30), 0, h, [&](float x, float y) { return Circle(x, y, cx, cy + 1.0f * s, radius + 3.5f * s); });
+    Paint(bitmap, Hex(0x7cc4ec), Hex(0x2b7fb2), cy - radius, cy + radius, [&](float x, float y) { return Circle(x, y, cx, cy + 1.0f * s, radius + 2.0f * s); });
+    if (pressed) {
+        radius *= 0.93f;
+        faceY += 2.0f * s;
+    } else {
+        const Colour lip = Hex(0x6b3e10);
+        Paint(bitmap, lip, lip, 0, h, [&](float x, float y) { return Circle(x, y, cx, cy + 3.0f * s, radius); });
+    }
+    const float shade = pressed ? 0.78f : 1.0f;
+    const Colour top = Hex(0xffe489), bottom = Hex(0xe7a733);
+    Paint(bitmap, {top.r * shade, top.g * shade, top.b * shade}, {bottom.r * shade, bottom.g * shade, bottom.b * shade}, faceY - radius, faceY + radius,
+          [&](float x, float y) { return Circle(x, y, cx, faceY, radius); });
+    if (glyph != nullptr && glyph->width > 0) {
+        BlitMask(bitmap, *glyph, static_cast<int>(std::lround(cx - glyph->width * 0.5f)), static_cast<int>(std::lround(faceY - glyph->height * 0.5f)),
+                 Hex(0x33230f), Hex(0x33230f), 0);
+    }
+    if (hasLabel) {
+        const int ox = static_cast<int>(std::lround((w - label->width) * 0.5f));
+        const int oy = std::min(bitmap.height - label->height, static_cast<int>(std::lround(cy + diameter * 0.5f + 5.0f * s)));
+        BlitMask(bitmap, *label, std::max(0, ox), std::max(0, oy), Hex(0xfff3d0), Hex(0x071a30), std::max(1, static_cast<int>(std::lround(1.5f * s))));
+    }
+    return bitmap;
+}
+
+Bitmap RenderHintCard(int width, int height, const Mask* lines, int lineCount, const Mask* ok, bool okPressed) {
+    Bitmap bitmap = Blank(width, height);
+    const float w = static_cast<float>(bitmap.width), h = static_cast<float>(bitmap.height);
+    const float radius = std::min(24.0f, h * 0.2f);
+    Paint(bitmap, Hex(0x071a30), Hex(0x071a30), 0, h, [&](float x, float y) { return RoundRect(x, y, 0, 0, w, h, radius); });
+    Paint(bitmap, Hex(0x7cc4ec), Hex(0x2b7fb2), 0, h, [&](float x, float y) { return RoundRect(x, y, 2, 2, w - 2, h - 2, radius - 2); });
+    Paint(bitmap, Hex(0x1f6199), Hex(0x0b2a4a), 0, h, [&](float x, float y) { return RoundRect(x, y, 5, 5, w - 5, h - 5, radius - 5); });
+    // Lines from the top, centred; the title first.
+    int y = 22;
+    for (int i = 0; i < lineCount && lines != nullptr; ++i) {
+        const Mask& line = lines[i];
+        if (line.width <= 0) continue;
+        BlitMask(bitmap, line, (bitmap.width - line.width) / 2, y, Hex(0xfff3d0), Hex(0x071a30), 1);
+        y += line.height + (i == 0 ? 14 : 6);
+    }
+    // Got it, where PlaceHint puts it: 16 above the foot, 56 high, at most 200 wide, centred.
+    const float okHeight = 56.0f, okWidth = std::min(w - 32.0f, 200.0f);
+    const float okLeft = (w - okWidth) * 0.5f, okTop = h - 16.0f - okHeight;
+    const float shade = okPressed ? 0.78f : 1.0f;
+    const Colour top = Hex(0xffe489), bottom = Hex(0xe7a733);
+    if (!okPressed) Paint(bitmap, Hex(0x6b3e10), Hex(0x6b3e10), 0, h, [&](float x, float y) { return RoundRect(x, y, okLeft, okTop + 3, okLeft + okWidth, okTop + okHeight + 3, okHeight * 0.5f); });
+    Paint(bitmap, {top.r * shade, top.g * shade, top.b * shade}, {bottom.r * shade, bottom.g * shade, bottom.b * shade}, okTop, okTop + okHeight,
+          [&](float x, float y) { return RoundRect(x, y, okLeft, okTop + (okPressed ? 2.0f : 0.0f), okLeft + okWidth, okTop + okHeight + (okPressed ? 2.0f : 0.0f) - (okPressed ? 3.0f : 0.0f), okHeight * 0.5f - 1.0f); });
+    if (ok != nullptr && ok->width > 0) {
+        BlitMask(bitmap, *ok, static_cast<int>(std::lround((w - ok->width) * 0.5f)), static_cast<int>(std::lround(okTop + (okHeight - ok->height) * 0.5f + (okPressed ? 2.0f : 0.0f))),
+                 Hex(0x33230f), Hex(0x33230f), 0);
+    }
+    return bitmap;
+}
 
 Bitmap RenderChip(ChipKind kind, int width, int height, const Mask* label, bool rtl, bool pressed) {
     Bitmap bitmap;

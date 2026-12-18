@@ -18,6 +18,9 @@ std::function<void()> gEachPass;
 ConfirmStyle gConfirmStyle = ConfirmStyle::Both;
 std::function<bool()> gToolArmed;
 std::function<bool(float x, float y)> gPointIsPark;
+std::function<bool()> gStripShown;
+std::function<void(const KeyBinding&)> gStripKey;
+std::function<void()> gHintDismissed;
 
 bool ConfigureGameTouch(bool enabled) {
     gEnabled = enabled;
@@ -72,6 +75,10 @@ bool TouchInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
     if (event.type == SDL_EVENT_FINGER_DOWN && before == 0) pressedChip_ = ChipAt(x, y);
     else if (event.type != SDL_EVENT_FINGER_MOTION) pressedChip_ = 0;
     Overlay().pressed = chipsShown_ ? pressedChip_ : 0;
+    if (event.type == SDL_EVENT_FINGER_DOWN && before == 0) pressedOverlay_ = OverlayAt(x, y);
+    else if (event.type != SDL_EVENT_FINGER_MOTION) pressedOverlay_ = 0;
+    Overlay().pressedStrip = pressedOverlay_ >= 1 && pressedOverlay_ <= kStripButtonCount ? pressedOverlay_ - 1 : -1;
+    Overlay().hintOkPressed = pressedOverlay_ == 100;
     switch (event.type) {
     case SDL_EVENT_FINGER_DOWN: gesture_.OnFingerDown(finger.fingerID, x, y, time_); break;
     case SDL_EVENT_FINGER_MOTION: gesture_.OnFingerMove(finger.fingerID, x, y, time_); break;
@@ -136,7 +143,10 @@ void TouchInput::Cancel(const Dispatch& dispatch) {
     ignoreDrag_ = false;
     lastTapWasChip_ = false;
     pressedChip_ = 0;
+    pressedOverlay_ = 0;
     Overlay().pressed = 0;
+    Overlay().pressedStrip = -1;
+    Overlay().hintOkPressed = false;
     tpw::mobile::SetDesktopCameraAxes(0.0f, 0.0f);
 }
 
@@ -203,7 +213,7 @@ void TouchInput::Drain(const Dispatch& dispatch) {
         case ActionType::HoldDragBegin:
             lastTapWasChip_ = false;
             // A finger that starts on a chip never drags the park.
-            ignoreDrag_ = ChipAt(action.x, action.y) != 0;
+            ignoreDrag_ = ChipAt(action.x, action.y) != 0 || OverlayAt(action.x, action.y) != 0;
             if (ignoreDrag_) break;
             Move(action.x, action.y);
             Button(SDL_BUTTON_LEFT, true);
@@ -256,9 +266,20 @@ void TouchInput::Drain(const Dispatch& dispatch) {
 
 // ---- confirm style: previews, chips and the taps that must not repeat ----
 
+// The window a finger last touched, else the one with the keyboard, else the first: the strip shows before any finger has come.
+SDL_Window* TouchInput::TargetWindow() const {
+    if (SDL_Window* window = SDL_GetWindowFromID(window_)) return window;
+    if (SDL_Window* window = SDL_GetKeyboardFocus()) return window;
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    SDL_Window* first = windows != nullptr && count > 0 ? windows[0] : nullptr;
+    SDL_free(windows);
+    return first;
+}
+
 Insets TouchInput::SafeInsets() const {
     Insets insets;
-    SDL_Window* window = SDL_GetWindowFromID(window_);
+    SDL_Window* window = TargetWindow();
     SDL_Rect safe{};
     int width = 0, height = 0;
     if (window != nullptr && SDL_GetWindowSafeArea(window, &safe) && SDL_GetWindowSize(window, &width, &height) &&
@@ -291,6 +312,53 @@ void TouchInput::UpdateTool() {
     chipsShown_ = show;
     overlay.chipsVisible = show;
     if (!show) overlay.pressed = 0;
+
+    // The strip and the hint card, laid out on the window as it is now.
+    int wide = 0, high = 0;
+    SDL_Window* window = TargetWindow();
+    const bool sized = window != nullptr && SDL_GetWindowSize(window, &wide, &high) && wide > 0 && high > 0;
+    overlay.stripVisible = sized && gStripShown && gStripShown();
+    if (overlay.stripVisible) overlay.strip = PlaceStrip(static_cast<float>(wide), static_cast<float>(high), SafeInsets(), overlay.rtl);
+    else overlay.pressedStrip = -1;
+    if (overlay.hintVisible && sized) overlay.hint = PlaceHint(static_cast<float>(wide), static_cast<float>(high), SafeInsets());
+    else overlay.hintVisible = false;
+}
+
+int TouchInput::OverlayAt(float x, float y) const {
+    const OverlayState& overlay = Overlay();
+    if (overlay.hintVisible) {
+        if (overlay.hint.ok.Contains(x, y)) return 100;
+        if (overlay.hint.card.Contains(x, y)) return 101;
+    }
+    if (overlay.stripVisible) {
+        const int button = StripButtonAt(overlay.strip, x, y);
+        if (button >= 0) return 1 + button;
+    }
+    return 0;
+}
+
+// A tap on the hint card or the strip is the overlay's own: no click reaches the park under it.
+bool TouchInput::HandleOverlayTap(float x, float y) {
+    const int hit = OverlayAt(x, y);
+    if (hit == 0) return false;
+    lastTapWasChip_ = true;   // a double tap's second tap belongs to the same control
+    OverlayState& overlay = Overlay();
+    if (hit == 100) {
+        overlay.hintVisible = false;
+        overlay.hintOkPressed = false;
+        if (gHintDismissed) gHintDismissed();
+        return true;
+    }
+    if (hit == 101) return true;
+    const StripButton button = static_cast<StripButton>(hit - 1);
+    if (button == StripButton::Keyboard) {
+        overlay.keyboardAsked = !overlay.keyboardAsked;
+        return true;
+    }
+    if (button == StripButton::Cancel) EndPreview();   // the placement preview goes with the key
+    const KeyBinding binding = BindingFor(button);
+    if (gStripKey && keyFilter_.Accept(binding, static_cast<std::uint32_t>(time_))) gStripKey(binding);
+    return true;
 }
 
 void TouchInput::EndPreview() {
@@ -334,6 +402,7 @@ void TouchInput::HandleSingleTap(const Action& action, bool doubleTap) {
         else RightClickAt(previewX_, previewY_);              // Cancel: the game's own right click
         return;
     }
+    if (HandleOverlayTap(x, y)) return;
     // With a placement or paint tool armed, a tap on the park previews; a tap on one of the game's panels is a click as ever.
     const bool onPark = !gPointIsPark || gPointIsPark(x, y);
     if (toolArmed_ && onPark) {

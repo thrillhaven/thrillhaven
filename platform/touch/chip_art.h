@@ -27,4 +27,12 @@ enum class ChipKind { Confirm, Cancel };
 // face at the right and the label beside it. pressed: no lip, the face sunk and darker (the kit's held state).
 Bitmap RenderChip(ChipKind kind, int width, int height, const Mask* label, bool rtl, bool pressed);
 
+// One hotkey strip button in a cell of width x height pixels (the kit's cell is 72): a round gold face with `glyph` inked on it
+// and `label` in cream below. Either mask may be null. pressed: the face sunk and darker.
+Bitmap RenderStripButton(int width, int height, const Mask* glyph, const Mask* label, bool pressed);
+
+// The first-run hint card: the deep blue housing, `lines` (the title first) in cream, and a gold Got it button at the foot where
+// platform/touch/hotstrip.h's PlaceHint puts it (width x height is the card's own size).
+Bitmap RenderHintCard(int width, int height, const Mask* lines, int lineCount, const Mask* ok, bool okPressed);
+
 }  // namespace tpw::touch

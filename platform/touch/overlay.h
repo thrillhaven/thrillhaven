@@ -3,6 +3,7 @@
 #pragma once
 
 #include "chips.h"
+#include "hotstrip.h"
 
 namespace tpw {
 // platform/window.cpp: where a window point lands on the frame about to be presented: pixel = point * scale + offset, on a
@@ -21,6 +22,15 @@ struct OverlayState {
     ChipRects chips;          // window points
     int pressed = 0;          // 0 none, 1 Confirm, 2 Cancel: the chip a finger is on
     bool rtl = false;
+    // The hotkey strip (window points), the button a finger is on (-1 none) and whether the player asked for the keyboard.
+    bool stripVisible = false;
+    StripLayout strip;
+    int pressedStrip = -1;
+    bool keyboardAsked = false;
+    // The first-run hint card; the launcher sets hintVisible, TouchInput lays it out.
+    bool hintVisible = false;
+    HintLayout hint;
+    bool hintOkPressed = false;
 };
 OverlayState& Overlay();
 

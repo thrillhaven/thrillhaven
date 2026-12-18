@@ -55,63 +55,122 @@ Mask MakeLabelMask(const std::string& text, int sizePx) {
     return mask;
 }
 
-struct CachedChip {
-    GLuint texture = 0;
-};
-using ChipKey = std::tuple<int, int, int, bool, bool, std::string>;   // kind, width, height, pressed, rtl, label
-std::map<ChipKey, CachedChip>& Cache() {
-    static std::map<ChipKey, CachedChip> cache;
+// Textures made from the software art, kept by what they show. A window that keeps resizing makes new sizes: drop the lot
+// rather than grow.
+std::map<std::string, GLuint>& Cache() {
+    static std::map<std::string, GLuint> cache;
     return cache;
 }
 
-GLuint ChipTexture(ChipKind kind, int width, int height, bool pressed, bool rtl, const std::string& label) {
+template <class Make>
+GLuint Texture(const std::string& key, Make make) {
     auto& cache = Cache();
-    const ChipKey key{static_cast<int>(kind), width, height, pressed, rtl, label};
     const auto found = cache.find(key);
-    if (found != cache.end()) return found->second.texture;
-    if (cache.size() > 24) {   // a window that keeps resizing: drop the lot rather than grow
-        for (auto& entry : cache) glDeleteTextures(1, &entry.second.texture);
+    if (found != cache.end()) return found->second;
+    if (cache.size() > 80) {
+        for (auto& entry : cache) glDeleteTextures(1, &entry.second);
         cache.clear();
     }
-    const Mask mask = MakeLabelMask(label, static_cast<int>(std::lround(height * 0.36f)));
-    const Bitmap bitmap = RenderChip(kind, width, height, &mask, rtl, pressed);
-    CachedChip chip;
-    glGenTextures(1, &chip.texture);
-    glBindTexture(GL_TEXTURE_2D, chip.texture);
+    const Bitmap bitmap = make();
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bitmap.width, bitmap.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, bitmap.rgba.data());
-    cache[key] = chip;
-    return chip.texture;
+    cache[key] = texture;
+    return texture;
+}
+
+struct Pixels {
+    float x0, y0;
+    int width, height;
+};
+Pixels ToPixels(const Box& points, const OverlayPlace& place) {
+    const float x0 = points.left * place.scaleX + place.offsetX, y0 = points.top * place.scaleY + place.offsetY;
+    const float x1 = points.right * place.scaleX + place.offsetX, y1 = points.bottom * place.scaleY + place.offsetY;
+    return {x0, y0, std::max(1, static_cast<int>(std::lround(x1 - x0))), std::max(1, static_cast<int>(std::lround(y1 - y0)))};
+}
+
+void Quad(const Pixels& p) {
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0f, 0.0f);
+    glVertex2f(p.x0, p.y0);
+    glTexCoord2f(1.0f, 0.0f);
+    glVertex2f(p.x0 + p.width, p.y0);
+    glTexCoord2f(1.0f, 1.0f);
+    glVertex2f(p.x0 + p.width, p.y0 + p.height);
+    glTexCoord2f(0.0f, 1.0f);
+    glVertex2f(p.x0, p.y0 + p.height);
+    glEnd();
+}
+
+std::string Key(const char* kind, int a, int b, int c, bool pressed, bool rtl, const std::string& label) {
+    return std::string(kind) + "|" + std::to_string(a) + "|" + std::to_string(b) + "|" + std::to_string(c) + "|" + (pressed ? "p" : "u") + (rtl ? "r" : "l") + "|" + label;
 }
 
 void DrawChip(const Box& points, const OverlayPlace& place, ChipKind kind, bool pressed, bool rtl) {
-    const float x0 = points.left * place.scaleX + place.offsetX, y0 = points.top * place.scaleY + place.offsetY;
-    const float x1 = points.right * place.scaleX + place.offsetX, y1 = points.bottom * place.scaleY + place.offsetY;
-    const int width = std::max(1, static_cast<int>(std::lround(x1 - x0))), height = std::max(1, static_cast<int>(std::lround(y1 - y0)));
+    const Pixels p = ToPixels(points, place);
     const std::string label = Text(kind == ChipKind::Confirm ? "ct.chip.place" : "ct.chip.cancel");
-    const GLuint texture = ChipTexture(kind, width, height, pressed, rtl, label);
+    const GLuint texture = Texture(Key("chip", static_cast<int>(kind), p.width, p.height, pressed, rtl, label), [&] {
+        const Mask mask = MakeLabelMask(label, static_cast<int>(std::lround(p.height * 0.36f)));
+        return RenderChip(kind, p.width, p.height, &mask, rtl, pressed);
+    });
     glBindTexture(GL_TEXTURE_2D, texture);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f);
-    glVertex2f(x0, y0);
-    glTexCoord2f(1.0f, 0.0f);
-    glVertex2f(x0 + width, y0);
-    glTexCoord2f(1.0f, 1.0f);
-    glVertex2f(x0 + width, y0 + height);
-    glTexCoord2f(0.0f, 1.0f);
-    glVertex2f(x0, y0 + height);
-    glEnd();
+    Quad(p);
+}
+
+// The characters on the strip's faces: plain marks, not words.
+const char* GlyphOf(StripButton button) {
+    switch (button) {
+    case StripButton::Map: return "M";
+    case StripButton::RotateLeft: return "<";
+    case StripButton::RotateRight: return ">";
+    case StripButton::Pause: return "II";
+    case StripButton::Keyboard: return "Aa";
+    case StripButton::Cancel: return "X";
+    }
+    return "";
+}
+
+void DrawStripButton(int index, const Box& points, const OverlayPlace& place, bool pressed, bool asked) {
+    const Pixels p = ToPixels(points, place);
+    const StripButton button = static_cast<StripButton>(index);
+    const std::string label = Text(StripLabelId(button));
+    const int labelSize = static_cast<int>(std::lround(p.height * 0.15f));
+    const bool showLabel = labelSize >= 9;   // the kit's floor for text
+    const GLuint texture = Texture(Key("strip", index, p.width, p.height, pressed || asked, false, showLabel ? label : std::string()), [&] {
+        const Mask glyph = MakeLabelMask(GlyphOf(button), static_cast<int>(std::lround(p.height * 0.26f)));
+        const Mask words = showLabel ? MakeLabelMask(label, labelSize) : Mask{};
+        return RenderStripButton(p.width, p.height, &glyph, showLabel ? &words : nullptr, pressed || asked);
+    });
+    glBindTexture(GL_TEXTURE_2D, texture);
+    Quad(p);
+}
+
+void DrawHint(const OverlayState& state, const OverlayPlace& place) {
+    const Pixels p = ToPixels(state.hint.card, place);
+    const float scale = p.height / 260.0f;
+    const std::string key = Key("hint", p.width, p.height, 0, state.hintOkPressed, false, Text("ct.hint.title") + Text("ct.hint.tap"));
+    const GLuint texture = Texture(key, [&] {
+        const char* ids[] = {"ct.hint.title", "ct.hint.tap", "ct.hint.hold", "ct.hint.pan", "ct.hint.pinch"};
+        Mask lines[5];
+        for (int i = 0; i < 5; ++i) lines[i] = MakeLabelMask(Text(ids[i]), static_cast<int>(std::lround((i == 0 ? 24.0f : 17.0f) * std::max(scale, 0.6f))));
+        const Mask ok = MakeLabelMask(Text("ct.hint.ok"), static_cast<int>(std::lround(22.0f * std::max(scale, 0.6f))));
+        return RenderHintCard(p.width, p.height, lines, 5, &ok, state.hintOkPressed);
+    });
+    glBindTexture(GL_TEXTURE_2D, texture);
+    Quad(p);
 }
 
 }  // namespace
 
 void DrawOverlay() {
     const OverlayState& state = Overlay();
-    if (!state.chipsVisible) return;
+    if (!state.chipsVisible && !state.stripVisible && !state.hintVisible) return;
     OverlayPlace place;
     if (!OverlayPlacement(place) || place.surfaceWide <= 0 || place.surfaceHigh <= 0) return;
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -134,8 +193,14 @@ void DrawOverlay() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    DrawChip(state.chips.cancel, place, ChipKind::Cancel, state.pressed == 2, state.rtl);
-    DrawChip(state.chips.confirm, place, ChipKind::Confirm, state.pressed == 1, state.rtl);
+    if (state.stripVisible)
+        for (int i = 0; i < kStripButtonCount; ++i)
+            DrawStripButton(i, state.strip.cell[i], place, state.pressedStrip == i, i == static_cast<int>(StripButton::Keyboard) && state.keyboardAsked);
+    if (state.chipsVisible) {
+        DrawChip(state.chips.cancel, place, ChipKind::Cancel, state.pressed == 2, state.rtl);
+        DrawChip(state.chips.confirm, place, ChipKind::Confirm, state.pressed == 1, state.rtl);
+    }
+    if (state.hintVisible) DrawHint(state, place);
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);

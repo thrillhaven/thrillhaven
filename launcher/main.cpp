@@ -1407,7 +1407,15 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         // The Settings box's "Touch button size" (115 or 125 percent: the Android interface scale), only while Touch controls is on.
         const int enlarged = tpw::touch::EnableDesktopInterfaceScale(tpw::touch::gEnabled, backend.Setting(tpw::ui::kTouchSizeKey).c_str());
         if (enlarged != 100) tpw::Log("touch button size: %d%% (the launcher's Settings)", enlarged);
-        if (tpw::touch::gEnabled) tpw::touch::UseGameWindowTargets();
+        if (tpw::touch::gEnabled) {
+            tpw::touch::UseGameWindowTargets();
+            // The hotkey strip, the hint card (until Got it is tapped, remembered in launcher.ini) and the on-screen keyboard.
+            tpw::touch::UseHotkeyStrip(backend.Setting(tpw::ui::kTouchHintSeenKey) == "1", [prefPath] {
+                std::string saveError;
+                if (!tpw::ui::ImporterBackend::SaveIniExtra(prefPath, tpw::ui::kTouchHintSeenKey, "1", saveError))
+                    tpw::Log("touch hint: not saved: %s", saveError.c_str());
+            });
+        }
         tpw::touch::gConfirmStyle = tpw::touch::ConfirmStyleFromSetting(backend.Setting(tpw::ui::kTouchConfirmKey));
         if (tpw::touch::gEnabled) tpw::Log("touch confirm: %s (the launcher's Settings)", tpw::ui::kTouchConfirmValues[tpw::ui::TouchConfirmChoice(backend.Setting(tpw::ui::kTouchConfirmKey))]);
 #endif
