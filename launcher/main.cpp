@@ -6,6 +6,7 @@
 // their discs there, and Play starts the chosen edition from the verified data folder.
 #include <SDL3/SDL.h>
 #ifdef TPW_TOUCH_INPUT
+#include "controller/controller_input.h"
 #include "touch/desktop_interface_scale.h"
 #include "touch/touch_input.h"
 #include "touch_ui_targets.h"
@@ -1311,6 +1312,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
                 placement.display = tpw::ChosenDisplay();
             }
         }
+        tpw::ui::gSupportLog = [](const std::string& line) { tpw::Log("%s", line.c_str()); };   // the Settings box's diagnostics, never shown
         const tpw::ui::WindowOutcome outcome = tpw::launcher::OpenLauncherWindow(backend, choice, err, placement);
         if (outcome == tpw::ui::WindowOutcome::Quit) KeepLauncherSettings(backend, prefPath);
         switch (outcome) {
@@ -1455,6 +1457,22 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         }
         tpw::touch::gConfirmStyle = tpw::touch::ConfirmStyleFromSetting(backend.Setting(tpw::ui::kTouchConfirmKey));
         if (tpw::touch::gEnabled) tpw::Log("touch confirm: %s (the launcher's Settings)", tpw::ui::kTouchConfirmValues[tpw::ui::TouchConfirmChoice(backend.Setting(tpw::ui::kTouchConfirmKey))]);
+        {   // The native controller layer (platform/controller/): on unless the Settings box's Controller says off. A test run can
+            // force it with TPW_CONTROLLER=0 or 1. With no gamepad connected it does nothing either way.
+            tpw::controller::gSettings = tpw::controller::LoadSettings([&backend](const char* key) { return backend.Setting(key); });
+            const char* forced = std::getenv("TPW_CONTROLLER");
+            tpw::controller::gEnabled = forced != nullptr && forced[0] != '\0' ? forced[0] != '0' : tpw::controller::gSettings.enabled;
+            if (tpw::controller::gEnabled) {
+                tpw::touch::UseControllerHooks(backend.Setting(tpw::controller::kGuideSeenKey) == "1", [prefPath] {
+                    std::string saveError;
+                    if (!tpw::ui::ImporterBackend::SaveIniExtra(prefPath, tpw::controller::kGuideSeenKey, "1", saveError))
+                        tpw::Log("controller guide: not saved: %s", saveError.c_str());
+                });
+                const tpw::controller::Settings& c = tpw::controller::gSettings;
+                tpw::Log("controller: on (pointer speed %d, stick dead zone %d%%, triggers %s; the launcher's Settings)", c.pointerSpeed,
+                         c.deadZonePercent, c.triggersClick ? "click" : "off");
+            }
+        }
 #endif
     }
     // The Settings box's "Varied sounds" (SoundRandom, include/AudioPlaceHolder.h): on unless launcher.ini says 0.

@@ -16,6 +16,11 @@ void UseGameWindowTargets();
 // then saveHintSeen runs) and the on-screen keyboard for text fields. Call after UseGameWindowTargets, once touch is on.
 void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen);
 
+// Wires the native controller layer (platform/controller/controller_input.h) to the game: its keys go to the game's key tables by
+// the strip's own path, the on-screen keyboard follows what it asks, and the button guide knows when the park is in view and
+// runs saveGuideSeen once the player dismisses it. Needs no touch; call once the controller is on.
+void UseControllerHooks(bool guideSeen, std::function<void()> saveGuideSeen);
+
 // One control found in the tree, in window points.
 struct FoundTarget {
     Box box;

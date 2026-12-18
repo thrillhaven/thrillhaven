@@ -1,6 +1,10 @@
-// What touch draws over the game's picture (the present target, like the cursor): the Confirm and Cancel chips now.
+// What touch draws over the game's picture (the present target, like the cursor): the Confirm and Cancel chips, the hotkey strip,
+// the hint card, and the controller's button guide.
 // TouchInput keeps the state; tpw::SwapBuffers draws it after the cursor, so a frame dump shows what the player sees.
 #pragma once
+
+#include <string>
+#include <vector>
 
 #include "chips.h"
 #include "hotstrip.h"
@@ -31,6 +35,11 @@ struct OverlayState {
     bool hintVisible = false;
     HintLayout hint;
     bool hintOkPressed = false;
+    // The controller's button guide (platform/controller/controller_input.cpp sets all three): the card (window points) and its
+    // lines in words, the title first. Shows while a controller is in use and the player has not dismissed it.
+    bool guideVisible = false;
+    HintLayout guide;
+    std::vector<std::string> guideLines;
 };
 OverlayState& Overlay();
 
