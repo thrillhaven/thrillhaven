@@ -15,6 +15,11 @@ endif()
 
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -ffp-contract=off -fwrapv)
 add_compile_definitions(TPW_PORT_FIX)
+# Test only (spike W3a): a read-only state digest at the park's tick boundaries, written to the file named by TPW_TEST_DIGEST_OUT. OFF for every build a player gets.
+option(TPW_TEST_STATE_DIGEST "Test-only state digest hook in the park tick loop (never for players)" OFF)
+if(TPW_TEST_STATE_DIGEST)
+  add_compile_definitions(TPW_TEST_STATE_DIGEST=1)
+endif()
 set(TPW_PORT_FIX ON)   # the fixes are always on here: the ctest checks of the fixes (if(TPW_PORT_FIX) below) and the mods
 # The mods the launcher is built with (platform/mods.cmake): the tpw-mods submodule. Without it the build has no mods.
 set(TPW_MODS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/mods CACHE PATH "The tpw-mods folder whose mods the launcher is built with")

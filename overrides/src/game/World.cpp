@@ -916,8 +916,8 @@ int32_t CWorld::Save(void* file) {
     int32_t start = LbFile_GetPosition(file);
 
     CMMDefault* const mode = new (std::nothrow) CMMDefault;
-    if (gMouse == nullptr) gMouse = MakeMouse();
-    gMouse->AssignMouseMode(mode);
+    if (TPW_TEST_NOT_DIGEST_SAVE()) { if (gMouse == nullptr) gMouse = MakeMouse();
+    gMouse->AssignMouseMode(mode); } else delete mode;
 
     MacULong version = static_cast<MacULong>(2);
     if (SAVEVAR<MacULong>(file, &version, "version", 0) != 0) return 0;   // 0x413

@@ -629,7 +629,7 @@ uint32_t GAMESYSTEM_Tick() {
         gTickNow = gClock.Read();
         if (gTickNow - gTickTime > 2000) gTickTime = gTickNow - 2000;
         while (gTickNow > gTickTime) {
-            gTickTime += 31;
+            gTickTime += 31; TPW_TEST_DIGEST_BEFORE_TICK();
             ++gTickCount;
             if ((gTPWFlags & 8) == 0 && (gGameOptions & kGameOptionFullScreen) != 0) continue;
             PAR_Tick();
@@ -740,7 +740,7 @@ uint32_t GAMESYSTEM_Tick() {
                                rs.rideSetsAnimated);
         }
         if (gScreenshotMovie != 0) GAMESYSTEM_Screenshot();
-        gTurnsThisFrame = 0;
+        gTurnsThisFrame = 0; TPW_TEST_DIGEST_AFTER_LOOP();
         EngineTick3();
         switch (GS_GetCurrentGameStatus()) {
         case GS_RESTART_LEVEL:
@@ -1032,3 +1032,112 @@ void CreateRestartParkSaveGame() {
     else
         file.Close();
 }
+
+#if defined(TPW_TEST_STATE_DIGEST) && TPW_TEST_STATE_DIGEST
+// Test only (spike W3a, CMake option TPW_TEST_STATE_DIGEST, OFF by default): a read-only digest of the park's state at every
+// simulation tick boundary. TPW_TEST_DIGEST_OUT names the text file it writes; TPW_TEST_DIGEST_FULL_EVERY (default 100, 0 = never)
+// adds a hash of the world's serialised state (the world's own save, run into a memory file) every that many ticks. It draws no
+// random numbers, changes no game state and writes nothing the game reads. Without TPW_TEST_DIGEST_OUT it does nothing.
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include "platform/arena.h"
+#include "World.h"
+#include "ThingReceivers.h"
+
+namespace tpw {
+int32_t CurrentPass();   // platform/gamework.cpp: the main loop pass (the fixed clock counts them)
+}
+namespace tpw::testdigest {
+bool gSaving = false;
+
+namespace {
+struct Digest {
+    bool initialised = false;
+    FILE* out = nullptr;
+    int32_t fullEvery = 100;
+    int32_t lastEmitted = -1;
+};
+Digest& D() {
+    static Digest digest;
+    return digest;
+}
+uint64_t Fnv(uint64_t hash, const void* data, size_t size) {
+    const uint8_t* bytes = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 0x100000001b3ull;
+    return hash;
+}
+template<class Value> uint64_t FnvValue(uint64_t hash, Value value) { return Fnv(hash, &value, sizeof(value)); }
+constexpr uint64_t kFnvBasis = 0xcbf29ce484222325ull;
+
+// The world's own save into a memory file (the mouse mode left alone, see CWorld::Save), then its FNV-1a hash. 0 size on failure.
+uint64_t WorldStateHash(uint32_t& size) {
+    size = 0;
+    tpw::ArenaHeld<bfl::FileSystem::CMemFile> held;
+    bfl::FileSystem::CMemFile& file = *held;
+    if (!file.Open(0x200).Succeeded()) return 0;
+    gSaving = true;
+    const int32_t ok = gGameWorld->Save(&file);
+    gSaving = false;
+    if (ok == 0) {
+        file.Close();
+        return 0;
+    }
+    const int32_t bytes = file.GetSize();
+    std::vector<uint8_t> buffer(static_cast<size_t>(bytes));
+    file.Seek(0, 0);
+    file.Read(buffer.data(), static_cast<uint32_t>(bytes));
+    file.Close();
+    size = static_cast<uint32_t>(bytes);
+    return Fnv(kFnvBasis, buffer.data(), buffer.size());
+}
+
+void Emit(bool atLoopEnd) {
+    Digest& d = D();
+    if (!d.initialised) {
+        d.initialised = true;
+        const char* path = std::getenv("TPW_TEST_DIGEST_OUT");
+        if (path != nullptr && path[0] != 0) d.out = std::fopen(path, "w");
+        const char* every = std::getenv("TPW_TEST_DIGEST_FULL_EVERY");
+        if (every != nullptr) d.fullEvery = std::atoi(every);
+    }
+    if (d.out == nullptr || gGameWorld == nullptr) return;
+    if (gTickCount == d.lastEmitted) return;
+    d.lastEmitted = gTickCount;
+    CBankAccount* bank = gGameWorld->GetBankAccount();
+    uint64_t things = kFnvBasis;
+    uint32_t used = 0, guests = 0;
+    for (CThingArrayEntry* entry = gUsedThingHead; entry != nullptr; entry = entry->mNextUsed) {
+        const CThing* thing = static_cast<const CThing*>(entry->mThing);
+        if (thing == nullptr) continue;
+        ++used;
+        if (thing->mKind == 1 && thing->mDead == 0) ++guests;
+        things = FnvValue(things, thing->mThingId);
+        things = FnvValue(things, thing->mKind);
+        things = FnvValue(things, thing->mDead);
+        things = FnvValue(things, thing->mCellX);
+        things = FnvValue(things, thing->mCellXSub);
+        things = FnvValue(things, thing->mCellY);
+        things = FnvValue(things, thing->mCellYSub);
+    }
+    // The compared part, then "|" and the context (pass and sampled clock) that legitimately differs between arms.
+    std::fprintf(d.out, "tick=%d turn=%u rng=%u cash=%d profit=%d loans=%u people=%u things=%u guests=%u thinghash=%016llx",
+                 static_cast<int>(gTickCount), static_cast<unsigned>(gGameWorld->mTurn), static_cast<unsigned>(gGameWorld->mStartTime),
+                 bank != nullptr ? static_cast<int>(bank->GetBalance()) : 0, bank != nullptr ? static_cast<int>(bank->GetProfitThisYear()) : 0,
+                 bank != nullptr ? static_cast<unsigned>(bank->TotalOutstandingOnLoans()) : 0u,
+                 static_cast<unsigned>(gGameWorld->mPersonCount), used, guests, static_cast<unsigned long long>(things));
+    if (d.fullEvery > 0 && gTickCount % d.fullEvery == 0) {
+        uint32_t size = 0;
+        const uint64_t hash = WorldStateHash(size);
+        std::fprintf(d.out, " fullsize=%u fullhash=%016llx", static_cast<unsigned>(size), static_cast<unsigned long long>(hash));
+    }
+    std::fprintf(d.out, " | pass=%d at=%s now=%d ticktime=%d turntime=%d\n", static_cast<int>(::tpw::CurrentPass()),
+                 atLoopEnd ? "end" : "top", static_cast<int>(gTickNow), static_cast<int>(gTickTime), static_cast<int>(gLastTurnTime));
+    std::fflush(d.out);
+}
+}  // namespace
+
+void BeforeTick() { Emit(false); }
+void AfterLoop() { Emit(true); }
+}  // namespace tpw::testdigest
+#endif

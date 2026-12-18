@@ -111,3 +111,20 @@ Exception* ExceptionDtor(Exception* self, int16_t flag);   // 0x10002184 (108)
 void entry();
 void RuntimeInit();               // 0x10238134 (a fake in the test)
 void RuntimeExit(int32_t code);   // exit 0x1023a0a8 (a fake in the test)
+
+// Test only (spike W3a): the park tick loop's state digest hook. The macros are empty unless the build set TPW_TEST_STATE_DIGEST
+// (CMake option, OFF by default); GameSys.cpp holds the code behind them.
+#if defined(TPW_TEST_STATE_DIGEST) && TPW_TEST_STATE_DIGEST
+namespace tpw::testdigest {
+extern bool gSaving;   // true while the digest runs the world's save into memory (CWorld::Save then leaves the mouse mode alone)
+void BeforeTick();
+void AfterLoop();
+}  // namespace tpw::testdigest
+#define TPW_TEST_DIGEST_BEFORE_TICK() ::tpw::testdigest::BeforeTick()
+#define TPW_TEST_DIGEST_AFTER_LOOP() ::tpw::testdigest::AfterLoop()
+#define TPW_TEST_NOT_DIGEST_SAVE() (!::tpw::testdigest::gSaving)
+#else
+#define TPW_TEST_DIGEST_BEFORE_TICK() ((void)0)
+#define TPW_TEST_DIGEST_AFTER_LOOP() ((void)0)
+#define TPW_TEST_NOT_DIGEST_SAVE() true
+#endif
