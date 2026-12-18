@@ -108,6 +108,7 @@ def main():
     r.add_argument("--ticks", type=int, default=3000)
     r.add_argument("--full-every", type=int, default=100)
     r.add_argument("--env", action="append", default=[], help="KEY=VALUE added to the game's environment")
+    r.add_argument("--ini", action="append", default=[], help="KEY=VALUE appended to the run's launcher.ini (a key the profile has is overridden by the later line)")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
@@ -115,7 +116,8 @@ def main():
     args = parser.parse_args()
     if args.mode == "run":
         extra = dict(item.split("=", 1) for item in args.env)
-        run_game(args.binary, args.label, args.step, args.ticks, args.full_every, extra)
+        ini_extra = "".join(f"\n{item}\n" for item in args.ini)
+        run_game(args.binary, args.label, args.step, args.ticks, args.full_every, extra, ini_extra)
         return 0
     equal, count, message = compare(args.a, args.b, args.max_tick)
     print(("EQUAL: " if equal else "DIFFERENT: ") + message)
