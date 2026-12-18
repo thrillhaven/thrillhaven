@@ -145,6 +145,7 @@ void QueueMouse(SDL_MouseID id) {
     motion.motion.which = id;
     motion.motion.x = 100;
     motion.motion.y = 60;
+    motion.motion.xrel = 3;   // a person moving a mouse; a zero move is SDL's own sync (see "idle pointer sync" below)
     Check(SDL_PushEvent(&motion), "enqueue mouse motion");
     SDL_Event button{};
     button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -610,6 +611,68 @@ int main(int argc, char** argv) {
         Run(mixed);
         Expect(mixed, "real mouse reclaims input and cancels the still-deferred tap",
                {"move 120,120", "down 0 120,120", "up 0 120,120", "wheel 1 0,0", "key down", "key up"});
+    }
+    {   // TPW_TOUCH_LOG: one line a contact, a recogniser action and an injected input; nothing at all when it is off
+        std::vector<std::string> lines;
+        tpw::touch::gLogSink = [&](const std::string& line) { lines.push_back(line); };
+        auto has = [&](const char* part) {
+            for (const auto& line : lines) if (line.find(part) != std::string::npos) return true;
+            return false;
+        };
+        tpw::touch::gLogOn = false;
+        Sequence("a tap with the log off", {{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}},
+                 {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 4"});
+        Check(lines.empty(), "TPW_TOUCH_LOG unset writes nothing");
+        tpw::touch::gLogOn = true;
+        tpw::touch::gLogState = [] { return std::string("ui_active=1"); };
+        Sequence("a tap with the log on is the same tap", {{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}},
+                 {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 4"});
+        Check(has("finger-down id=1 norm=(0.250,0.250) window=(100.0,60.0) of 400x240 game=(120,120)"),
+              "the log has the finger down: normalized, window and game coordinates");
+        Check(has("finger-up id=1"), "the log has the finger up");
+        Check(has("action Tap window=(100.0,60.0) game=(120,120) chip=0 overlay=0 tool=0"), "the log has the recogniser's action");
+        Check(has("tap state: ui_active=1"), "the log has the game's state at a tap");
+        Check(has("tap is a click at window=(100.0,60.0)"), "the log has what the tap became");
+        Check(has("inject mouse-move window=(100.0,60.0) game=(120,120)"), "the log has the injected move");
+        Check(has("inject mouse-down button=1"), "the log has the injected press");
+        Check(has("inject mouse-up button=1"), "the log has the injected release");
+        Check(has("inject pointer-leave"), "the log has the injected leave");
+        Check(has("[pass "), "every line says its pass");
+        lines.clear();
+        QueueMouse(1);
+        Recorder real;
+        Run(real);
+        Check(has("real mouse-move id=1") && has("cancels touch"), "the log names a real mouse event that takes the pointer");
+        lines.clear();
+        QueueMouse(SDL_TOUCH_MOUSEID);
+        Recorder synthesized;
+        Run(synthesized);
+        Check(has("from SDL's own touch synthesis dropped"), "the log names SDL's own touch-to-mouse events it drops");
+        tpw::touch::gLogOn = false;
+        tpw::touch::gLogState = nullptr;
+        tpw::touch::gLogSink = nullptr;
+    }
+    {   // idle pointer sync: SDL sends a real mouse move that moves nothing (a pointer entering, a warp, a driver repeating it). It is
+        // not a person at a mouse, so it must not take the pointer from a finger or drop the click the finger made.
+        auto syncMove = [](float x, float y) {
+            SDL_Event motion{};
+            motion.type = SDL_EVENT_MOUSE_MOTION;
+            motion.motion.windowID = SDL_GetWindowID(window);
+            motion.motion.which = 1;
+            motion.motion.x = x;
+            motion.motion.y = y;
+            return SDL_PushEvent(&motion);
+        };
+        Recorder game;
+        Check(Queue({{Down, 1, .25f, .25f, 0}, {Up, 1, .25f, .25f, 35}}), "enqueue a tap before a pointer sync");
+        Check(syncMove(300, 200), "enqueue a real zero-movement mouse move far from the finger");
+        Run(game);
+        Expect(game, "a zero-movement real mouse move does not drop the tap's click or pull the pointer away",
+               {"move 120,120", "down 0 120,120", "up 0 120,120", "leave 4"});
+        Recorder idle;
+        Check(syncMove(300, 200), "enqueue a real zero-movement move with no touch in progress");
+        Run(idle);
+        Check(idle.log.size() == 1 && idle.log[0].rfind("move", 0) == 0, "with no touch in progress the move still reaches the game");
     }
     {
         Recorder off;

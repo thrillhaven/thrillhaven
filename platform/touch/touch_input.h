@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <deque>
 #include <functional>
+#include <string>
 
 namespace tpw::touch {
 
@@ -30,6 +31,17 @@ extern std::function<bool()> gStripShown;
 extern std::function<void(const KeyBinding&)> gStripKey;
 extern std::function<void()> gHintDismissed;
 
+// TPW_TOUCH_LOG=1 (environment, off when unset): one line a touch contact, a gesture the recogniser chose, a mouse event the touch
+// layer drops or lets cancel, and each input it injects (mouse move, click, key). The check is one bool, so unset costs nothing.
+// gLogState, when set (the launcher), adds the game's own state to the tap lines (UI active, key focus, key tables). gLogSink
+// replaces tpw::Log (tests).
+extern bool gLogOn;
+extern std::function<std::string()> gLogState;
+extern std::function<void(const std::string&)> gLogSink;
+void LogTouch(const char* format, ...) __attribute__((format(printf, 1, 2)));
+#define TPW_TOUCH_LOG(...) do { if (::tpw::touch::gLogOn) ::tpw::touch::LogTouch(__VA_ARGS__); } while (0)
+const char* ActionName(ActionType type);
+
 class TouchInput {
 public:
     using Dispatch = std::function<void(const SDL_Event&)>;
@@ -45,6 +57,7 @@ private:
         float panX = 0, panY = 0;
     };
 
+    bool TouchOwnsPointer() const;
     void Drain(const Dispatch& dispatch);
     void Move(float x, float y);
     void Button(Uint8 button, bool down);
