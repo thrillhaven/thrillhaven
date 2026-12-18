@@ -76,6 +76,7 @@
 #include "platform.h"
 #include "sound_device.h"
 #include "gfx.h"
+#include "frame_rate.h"
 #include "handoff.h"
 #include "log_export.h"
 #include "path_text.h"
@@ -1502,14 +1503,21 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         }
     }
 #endif
-    {   // The Settings box's "Frame rate limit" (gfx::gFrameLimit): 0, Monitor, unless launcher.ini names a limit.
-        const std::string value = backend.Setting(tpw::ui::kFrameRateKey);
-        tpw::gfx::gFrameLimit = tpw::ui::FrameRateSetting(value);
-        if (tpw::gfx::gFrameLimit != 0)
+    {   // The Settings box's "Frame rate limit" (gfx::gFrameLimit, gFrameUncapped): Display rate unless launcher.ini names another.
+        const std::string value = backend.Setting(tpw::framerate::kLimitKey);
+        const tpw::framerate::Limit limit = tpw::framerate::ParseLimit(value);
+        tpw::gfx::gFrameLimit = limit.kind == tpw::framerate::LimitKind::Fixed ? limit.fps : 0;
+        tpw::gfx::gFrameUncapped = limit.kind == tpw::framerate::LimitKind::Maximum;
+        if (limit.kind == tpw::framerate::LimitKind::Fixed)
             tpw::Log("frame rate limit: at most %d frames a second (the launcher's Settings)", tpw::gfx::gFrameLimit);
-        else if (!value.empty() && value != "0")
-            tpw::Log("frame rate limit: launcher.ini's %s=%s is not a limit of %d or more; Monitor is kept",
-                     tpw::ui::kFrameRateKey, value.c_str(), tpw::ui::kFrameRateLowest);
+        else if (limit.kind == tpw::framerate::LimitKind::Maximum)
+            tpw::Log("frame rate limit: Maximum, no limit and no vsync (the launcher's Settings)");
+        else if (!value.empty() && value != "0" && value != "display")
+            tpw::Log("frame rate limit: launcher.ini's %s=%s is not a limit; Display rate is kept",
+                     tpw::framerate::kLimitKey, value.c_str());
+        tpw::gfx::gShowFrameRate = tpw::framerate::ParseSwitch(backend.Setting(tpw::framerate::kShowKey));
+        if (tpw::gfx::gShowFrameRate) tpw::Log("frame rate counter: on (the launcher's Settings)");
+        // Smooth motion is stored for the Settings box but nothing reads it yet: there is no interpolation to turn on.
     }
     if (choice.skipIntro) {
         config.movies = false;

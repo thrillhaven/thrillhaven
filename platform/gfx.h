@@ -63,6 +63,13 @@ bool SetSwapInterval(int interval);
 // The launcher's Frame rate limit: the most frames a second the game draws (platform/window.cpp HoldToFrameLimit); 0, the
 // default, none beyond the monitor's refresh.
 inline int gFrameLimit = 0;
+// The Frame rate limit "Maximum": no limit at all, the swap does not wait for the monitor either (vsync off; the picture may
+// tear). gFrameLimit is 0 then.
+inline bool gFrameUncapped = false;
+// The Settings box's "Show frame rate": a small counter of the frames shown a second over the picture (platform/frame_rate_overlay.cpp).
+inline bool gShowFrameRate = false;
+// Draws the counter in the corner of the present target, `wide` x `high` pixels, and counts this frame (call once a frame shown).
+void DrawFrameRateCounter(int wide, int high);
 
 // The frame (see above). ReadPresent: the present target as RGB bytes, bottom row first, width x height x 3 (the target's
 // size: GameSize with the fit, the window's pixels without); false when it cannot be read.

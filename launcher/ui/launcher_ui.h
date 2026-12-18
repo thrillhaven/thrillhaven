@@ -5,6 +5,7 @@
 // drop events (DROP_BEGIN, DROP_POSITION, DROP_FILE, DROP_COMPLETE; DROP_TEXT is ignored). The window loop is
 // window.h's; the screenshot test drives this class on a software renderer with a scripted backend.
 #pragma once
+#include "../../platform/frame_rate.h"
 #include <SDL3/SDL.h>
 
 #include <cstdlib>
@@ -205,14 +206,19 @@ inline constexpr const char* kWasdCameraKey = "wasd_camera";
 inline constexpr const char* kOnlineServerKey = "online_server";
 // The longest host the Online server field takes (a DNS name's limit).
 inline constexpr size_t kOnlineServerMax = 253;
-// launcher.ini's key for the Settings box's "Frame rate limit": absent or "0", Monitor (a frame each refresh of the
-// monitor, as the original drew with no limit of its own); else the most frames a second the game draws,
-// kFrameRateLowest or more (gfx::gFrameLimit). The row's slider goes from kFrameRateLowest up to the refresh rate of the
-// launcher's monitor, whose right end is Monitor.
-inline constexpr const char* kFrameRateKey = "frame_rate_limit";
-inline constexpr int kFrameRateLowest = 30;
-// launcher.ini's Frame rate limit as a number: 0 for Monitor (absent, "0", or not a whole number of at least
-// kFrameRateLowest).
+// launcher.ini's key for the Settings box's "Frame rate limit" (platform/frame_rate.h has the whole rule): absent, "0" or
+// "display" is Display rate (a frame each refresh of the monitor, as the original drew with no limit of its own);
+// "maximum" is no limit and no vsync; else the most frames a second the game draws (gfx::gFrameLimit). The row lists
+// Display rate, Maximum, 90, 60, 45, 40 and 30. "show_frame_rate" ("1": a small counter over the picture) and
+// "smooth_motion" ("1", shown but greyed, nothing reads it yet) are the rows below it.
+inline constexpr const char* kFrameRateKey = tpw::framerate::kLimitKey;
+inline constexpr const char* kShowFrameRateKey = tpw::framerate::kShowKey;
+inline constexpr const char* kSmoothMotionKey = tpw::framerate::kSmoothKey;
+inline constexpr int kFrameRateLowest = tpw::framerate::kLowest;
+// How much taller than the other rows the Frame rate limit row is: its list of seven choices has a line of its own.
+inline constexpr float kFrameRateListExtra = 44.0f;
+// launcher.ini's Frame rate limit as a number (the Android settings screen's): 0 for Display rate and Maximum (absent, "0",
+// or not a whole number of at least kFrameRateLowest).
 int FrameRateSetting(const std::string& value);
 
 // An option of the original's options files (low.sam, med.sam, high.sam) that the Settings box's Graphics section offers:
@@ -321,7 +327,6 @@ public:
     // The window the file dialogs belong to (none in the test: Browse then says so).
     void SetWindow(SDL_Window* window) {
         window_ = window;
-        frameRateTopStale_ = true;
     }
     // The folder of the launcher's log file (launcher/main.cpp): the About box's Show logs opens it. Empty: no button.
     void SetLogsFolder(const std::string& folder) { logsFolder_ = folder; }
@@ -453,11 +458,20 @@ public:
     // box is closed or has no such row), and the choice it shows (DrawDistanceSetting).
     Rect DrawDistanceRect() const { return settingsOpen_ ? drawDistanceRect_ : Rect{}; }
     int DrawDistanceChoice() const { return drawDistance_; }
-    // The Graphics section's Frame rate limit slider in the last frame, in points (empty when the box is closed), its top
-    // (the launcher monitor's refresh rate) and the limit it shows: 0 Monitor, else frames a second.
+    // The Graphics section's Frame rate limit list in the last frame, in points (empty when the box is closed), and the
+    // choice it shows (platform/frame_rate.h: 0 Display rate, 1 Maximum, then 90, 60, 45, 40, 30). FrameRateCellRect is a
+    // choice's own cell. Show frame rate and Smooth motion are the switches below it.
     Rect FrameRateRect() const { return settingsOpen_ ? frameRateRect_ : Rect{}; }
-    int FrameRateHighest() const { return frameRateHighest_; }
+    Rect FrameRateCellRect(int choice) const {
+        const Rect r = FrameRateRect();
+        const float cell = r.w / tpw::framerate::kChoiceCount;
+        return r.w > 0 ? Rect{r.x + cell * static_cast<float>(choice), r.y, cell, r.h} : Rect{};
+    }
     int FrameRateChoice() const { return frameRate_; }
+    Rect ShowFrameRateRect() const { return settingsOpen_ ? showFrameRateRect_ : Rect{}; }
+    bool ShowFrameRate() const { return showFrameRate_; }
+    Rect SmoothMotionRect() const { return settingsOpen_ ? smoothMotionRect_ : Rect{}; }
+    bool SmoothMotion() const { return smoothMotion_; }
     // The Settings box's "Check for updates" switch in the last frame, in points (empty when the box is closed).
     Rect CheckUpdatesRect() const { return settingsOpen_ ? checkUpdatesRect_ : Rect{}; }
     // The Settings box's Language field of an edition (0 US, 1 European) in the last frame, in points (empty when the box
@@ -718,9 +732,9 @@ private:
     int interfaceSize_ = 0;         // the Settings box's "Interface size": 0 100%, 1 85%, 2 70%
     int drawDistance_ = kDrawDistanceDefault;   // the Settings box's "Draw distance" (DrawDistanceSetting)
     std::vector<int> samChoices_;   // the Graphics section: for each of SamOptions(), 0 the detail level's own, else 1 + its choice
-    int frameRate_ = 0;             // the Settings box's "Frame rate limit": 0 Monitor, else frames a second (FrameRateSetting)
-    int frameRateHighest_ = 60;     // the slider's top: the refresh rate of the launcher's monitor (60 when unknown)
-    bool frameRateTopStale_ = true; // frameRateHighest_ is read again (the window moved to another monitor, its mode changed)
+    int frameRate_ = 0;             // the Settings box's "Frame rate limit": the shown choice (framerate::ChoiceIndex)
+    bool showFrameRate_ = false;    // "Show frame rate"
+    bool smoothMotion_ = false;     // "Smooth motion": kept and shown, greyed until there is interpolation to turn on
     bool checkUpdates_ = true;      // the Settings box's "Check for updates", as launcher.ini keeps it (on when absent)
     std::vector<assets::LanguageStatus> languages_;   // the data folder's languages (RefreshLanguages)
     int languageOpen_ = -1;         // the edition whose Language list is open (0 US, 1 European), -1 none
@@ -797,6 +811,8 @@ private:
     std::vector<Rect> languageRows_;   // last frame's open list (LanguageListRow)
     std::vector<Rect> samRects_;   // last frame's (SamOptionRect), one for each of SamOptions()
     Rect frameRateRect_;       // last frame's (FrameRateRect)
+    Rect showFrameRateRect_;   // last frame's (ShowFrameRateRect)
+    Rect smoothMotionRect_;    // last frame's (SmoothMotionRect)
     Rect drawDistanceRect_;    // last frame's (DrawDistanceRect)
     Rect soundPanRect_;        // last frame's (SoundPanRect)
     Rect rideBadgesRect_;      // last frame's (RideBadgesRect)
