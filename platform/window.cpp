@@ -42,9 +42,11 @@
 #include "platform/indirectx.h"
 #include "platform/macdoze.h"
 #include "path_text.h"
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
 #include "controller/controller_input.h"
 #include "touch/overlay.h"
+#endif
+#ifdef TPW_TOUCH_INPUT
 #include "touch/touch_input.h"
 #endif
 
@@ -258,8 +260,8 @@ void GameToMouse(double gameX, double gameY, double& x, double& y) {
     fit::GameToWindow(LetterboxInPoints(), gFit.gameWide, gFit.gameHigh, gameX, gameY, x, y);
 }
 
-#ifdef TPW_TOUCH_INPUT
-// Touch's overlay (platform/touch/overlay.h): where a window point lands on the frame about to be presented.
+#ifdef TPW_CONTROLLER_INPUT
+// The input layers' overlay (platform/touch/overlay.h): where a window point lands on the frame about to be presented.
 bool OverlayPlacement(OverlayPlace& place) {
     if (!gWindowMade) return false;
     int pointsWide = 0, pointsHigh = 0, pixelsWide = 0, pixelsHigh = 0;
@@ -421,6 +423,8 @@ void SwapBuffers() {
     DrawCursorOverlay();
 #ifdef TPW_TOUCH_INPUT
     if (touch::gEnabled || controller::gEnabled) touch::DrawOverlay();   // touch's chips and the controller's button guide, over the cursor
+#elif defined(TPW_CONTROLLER_INPUT)
+    if (controller::gEnabled) touch::DrawOverlay();   // the controller's button guide and focus ring, over the cursor
 #endif
     if (!config().dumpFramesDir.empty()) DumpFrame();
     int pixelsWide = 0, pixelsHigh = 0;

@@ -4190,7 +4190,7 @@ void CheckOnlineServerField(SDL_Renderer* renderer) {
 void CheckSimTickSetting(SDL_Renderer* renderer) {
     FakeBackend b;
     LauncherUi ui(renderer, b);
-    const float width = 1100, height = 2600;
+    const float width = 1100, height = 3200;
     auto frames = [&](int n) {
         for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
     };
@@ -4383,6 +4383,49 @@ void CheckTouchControls(SDL_Renderer* renderer) {
     backend.settings[kTouchConfirmKey] = "nonsense";
     LauncherUi odd(renderer, backend);
     Check(odd.TouchSizeSelection() == 0 && odd.TouchConfirmSelection() == 1, "touch rows: unknown values read as Standard and Both");
+}
+#endif
+
+#ifdef TPW_CONTROLLER_INPUT
+// The Controller section's snapping pointer rows: "Snap pointer to buttons" on and "Snap strength" Medium when launcher.ini has no
+// key (nothing written), a click on the switch keeps "0", a click on a strength keeps its word, and a saved file shows the same.
+// The key names are the launcher.ini contract (platform/controller/controller_keys.h).
+void CheckControllerSnapRows(SDL_Renderer* renderer) {
+    FakeBackend backend;
+    LauncherUi ui(renderer, backend);
+    ui.ShowSettings(true);
+    const auto frame = [&] { ui.Frame(kDt, 1100, 3200, 1); };
+    frame();
+    const Rect toggle = ui.ControllerSnapRect();
+    const Rect strength = ui.ControllerSnapStrengthRect();
+    Check(toggle.w > 0 && strength.w > 0, "controller snap: both rows are in the Settings box");
+    Check(ui.ControllerSnapOn() && ui.ControllerSnapStrength() == 1 && backend.Setting("controller_snap").empty() &&
+              backend.Setting("controller_snap_strength").empty(),
+          "controller snap: on and Medium by default, nothing written");
+    const auto tapIn = [&](const Rect& r, float share) {
+        const float x = r.x + r.w * share;
+        for (auto type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP}) {
+            ui.HandleEvent(ButtonEvent(type, x, r.CentreY()));
+            frame();
+        }
+    };
+    tapIn(strength, 1.0f / 6.0f);
+    CheckEq(backend.Setting("controller_snap_strength"), "low", "controller snap: the first choice keeps low");
+    frame();
+    tapIn(ui.ControllerSnapStrengthRect(), 5.0f / 6.0f);
+    CheckEq(backend.Setting("controller_snap_strength"), "high", "controller snap: the third choice keeps high");
+    tapIn(ui.ControllerSnapRect(), 0.5f);
+    CheckEq(backend.Setting("controller_snap"), "0", "controller snap: the switch keeps off");
+    Check(!ui.ControllerSnapOn(), "controller snap: the switch shows off");
+    // With snap off the strength cannot be changed.
+    tapIn(ui.ControllerSnapStrengthRect(), 3.0f / 6.0f);
+    CheckEq(backend.Setting("controller_snap_strength"), "high", "controller snap: the strength is greyed out while snap is off");
+    LauncherUi again(renderer, backend);
+    Check(!again.ControllerSnapOn() && again.ControllerSnapStrength() == 2, "controller snap: saved choices populate a new Settings instance");
+    backend.settings["controller_snap"] = "1";
+    backend.settings["controller_snap_strength"] = "ludicrous";
+    LauncherUi odd(renderer, backend);
+    Check(odd.ControllerSnapOn() && odd.ControllerSnapStrength() == 1, "controller snap: an unknown strength reads as Medium");
 }
 #endif
 
@@ -5954,6 +5997,9 @@ int main(int argc, char** argv) {
             CheckRendererRow(renderer);
 #ifdef TPW_TOUCH_INPUT
             CheckTouchControls(renderer);
+#endif
+#ifdef TPW_CONTROLLER_INPUT
+            CheckControllerSnapRows(renderer);
 #endif
             CheckFillNotchRow(renderer);
             CheckMods(renderer);

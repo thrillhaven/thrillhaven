@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "launcher_ui.h"
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
 #include "controller_keys.h"
 #endif
 #include "updater.h"
@@ -209,9 +209,10 @@ void KeepSettings(const ImporterBackend& backend, const std::string& prefPath, c
                                      kFreeGamepadKey, kDrawDistanceKey, kHideLightningFlashKey, feel::kNotificationTextKey,
                                      kCheckUpdatesKey, kLanguageUsKey, kLanguageEurKey, kOnlineServerKey,
                                      kUpdateLastCheckKey, kUpdateFoundKey};
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
     for (const char* key : {tpw::controller::kEnabledKey, tpw::controller::kPointerSpeedKey, tpw::controller::kDeadZoneKey,
-                            tpw::controller::kTriggersKey, tpw::controller::kGuideSeenKey})
+                            tpw::controller::kTriggersKey, tpw::controller::kGuideSeenKey, tpw::controller::kSnapKey,
+                            tpw::controller::kSnapStrengthKey})
         keys.push_back(key);
     for (const char* key : tpw::controller::kButtonKeys) keys.push_back(key);
 #endif

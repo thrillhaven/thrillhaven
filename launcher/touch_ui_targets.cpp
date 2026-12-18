@@ -1,6 +1,8 @@
 // touch_ui_targets.cpp: hit slop and the 44 point target checker, over the game's window tree.
 #include "touch_ui_targets.h"
 
+#include "game_ui_tree.h"
+
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -31,83 +33,12 @@ namespace tpw::touch {
 
 namespace {
 
-bool Pressable(int kind) {
-    switch (kind) {
-    case kUIKindButton: case kUIKindScrollBar: case kUIKindListBox: case kUIKindEditBox:
-    case kUIKindListControl: case kUIKindCheckButtons: case kUIKindKnob: case kUIKindVaryBox:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// InterfaceWindow::PointIn's own test for a window that takes part at all.
-bool Takes(InterfaceWindow* window) {
-    const uint32_t attributes = window->mAttributes;
-    return (attributes & 2) == 0 && window->mDestroying == 0 && ((attributes & 1) != 0 || (attributes & 0xf0000000) != 0);
-}
-
-// The checker can measure as on a display of a given height in points (TPW_TOUCH_TARGET_REPORT_DISPLAY_HEIGHT=800 for
-// the Steam Deck's 1280 x 800), the game's picture fitted to that height, whatever window the test run has.
-double gReferencePointsPerPixel = 0.0;
-
-bool UnitsToPoints(double unitX, double unitY, double& x, double& y) {
-    if (gUIRealScreenWidth <= 0 || gUIRealScreenHeight <= 0) return false;
-    const double gameX = unitX * gUIRealScreenWidth / 2048.0, gameY = unitY * gUIRealScreenHeight / 1536.0;
-    if (gReferencePointsPerPixel > 0.0) {
-        x = gameX * gReferencePointsPerPixel;
-        y = gameY * gReferencePointsPerPixel;
-        return true;
-    }
-    GameToMouse(gameX, gameY, x, y);
-    return true;
-}
-
-bool PointsToUnits(float x, float y, int16_t& unitX, int16_t& unitY) {
-    if (gUIRealScreenWidth <= 0 || gUIRealScreenHeight <= 0) return false;
-    double gameX = 0, gameY = 0;
-    MouseToGame(x, y, gameX, gameY);
-    // ThemeParkWorld::GetUIMousePos: the game's pixel scaled to 2048 x 1536 units.
-    unitX = static_cast<int16_t>(static_cast<int32_t>(static_cast<uint32_t>(gameX) << 11) / gUIRealScreenWidth);
-    unitY = static_cast<int16_t>(static_cast<int32_t>(static_cast<uint32_t>(gameY) * 0x600u) / gUIRealScreenHeight);
-    return true;
-}
-
 // For the checker's report: how many windows of each kind the walk met (index: kind).
 int gWindowsSeen[16];
 
-void Walk(InterfaceWindow* window, int owner, std::vector<FoundTarget>& out) {
-    if (window == nullptr || !Takes(window)) return;
-    const int kind = window->WhatAmI();
-    if (kind >= 0 && kind < 16) ++gWindowsSeen[kind];
-    if (Pressable(kind)) {
-        double left, top, right, bottom;
-        if (UnitsToPoints(window->mRect.mLeft, window->mRect.mTop, left, top) &&
-            UnitsToPoints(window->mRect.mRight + 1, window->mRect.mBottom + 1, right, bottom) && right > left && bottom > top) {
-            FoundTarget found;
-            found.box = {static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom)};
-            found.owner = owner;
-            found.id = window->mId;
-            found.kind = kind;
-            found.window = window;
-            out.push_back(found);
-        }
-    }
-    for (InterfaceWindow* child = window->mChild; child != nullptr; child = child->mNext) Walk(child, owner, out);
-}
+bool Pressable(int kind) { return IsPressableKind(kind); }
 
-// The window that owns what is under the point: the child of the park view (or of the root) it is in. kNoOwner for the
-// bare park view, where a tap is a click on the world.
-InterfaceWindow* OwnerOf(InterfaceWindow* under) {
-    if (under == nullptr || under == gUIRootWindow || under == gGameWindow) return nullptr;
-    InterfaceWindow* owner = under;
-    while (owner->mParent != nullptr && owner->mParent != gGameWindow && owner->mParent != gUIRootWindow) owner = owner->mParent;
-    return owner;
-}
-
-int OwnerNumber(const InterfaceWindow* owner) {
-    return owner == nullptr ? kNoOwner : static_cast<int>(reinterpret_cast<uintptr_t>(owner) >> 4 & 0x3fffffff);
-}
+void Walk(InterfaceWindow* window, int owner, std::vector<FoundTarget>& out) { WalkGameWindows(window, owner, out, gWindowsSeen); }
 
 bool SnapTap(float& x, float& y) {
     if (gUIRootWindow == nullptr || gUIActive == 0 || gUICaptureDevice != nullptr) return false;
@@ -126,28 +57,6 @@ bool SnapTap(float& x, float& y) {
     x = result.x;
     y = result.y;
     return true;
-}
-
-// ---- the confirm style's two questions: is a tool armed, and is a point the park itself ----
-
-bool InPark() { return gGameWindow != nullptr && gUIRootWindow != nullptr && gGame.mF3C == 1; }
-
-// A tool is armed when the mouse is in a mode that places or paints: mode 3 (CMMPathDraw: paths, fences, and the ride, shop and
-// scenery placements, which are path draw modes with their own cell mode), 5 (a hired staff member being placed), 6 (one
-// carried) or 8 (a coaster being built). The default mode (1), the online mode (7) and the first person pick (9) are not
-// tools. The cell system's own mode is not used: it keeps transient values (0x33 after a ride is deleted) that are no tool.
-bool ToolArmed() {
-    if (!InPark()) return false;
-    const int mouse = gMouseMode != nullptr ? gMouseMode->GetMode() : 0;
-    return mouse == 3 || mouse == 5 || mouse == 6 || mouse == 8;
-}
-
-bool PointIsPark(float x, float y) {
-    if (gUIRootWindow == nullptr) return true;
-    int16_t unitX = 0, unitY = 0;
-    if (!PointsToUnits(x, y, unitX, unitY)) return true;
-    InterfaceWindow* under = gUIRootWindow->PointIn(unitX, unitY);
-    return under == nullptr || under == gGameWindow || under == gUIRootWindow;
 }
 
 // A test run's log of the tool state (TPW_TOUCH_TOOL_LOG=FILE, never set for a player): a line each time it changes.
@@ -243,10 +152,10 @@ void ReportTargets() {
     std::vector<FoundTarget> found;
     std::fill(std::begin(gWindowsSeen), std::end(gWindowsSeen), 0);
     const char* displayHeight = std::getenv("TPW_TOUCH_TARGET_REPORT_DISPLAY_HEIGHT");
-    gReferencePointsPerPixel = displayHeight != nullptr && std::atof(displayHeight) > 0.0 && gScreenHeight > 0
-                                   ? std::atof(displayHeight) / static_cast<double>(gScreenHeight) : 0.0;
+    SetReferencePointsPerPixel(displayHeight != nullptr && std::atof(displayHeight) > 0.0 && gScreenHeight > 0
+                                   ? std::atof(displayHeight) / static_cast<double>(gScreenHeight) : 0.0);
     Walk(gUIRootWindow, 0, found);
-    gReferencePointsPerPixel = 0.0;
+    SetReferencePointsPerPixel(0.0);
     uint64_t signature = 1469598103934665603ull;
     for (int count : gWindowsSeen) {
         signature ^= static_cast<uint64_t>(count + 7);
@@ -307,37 +216,16 @@ void ReportTargets() {
 
 }  // namespace
 
-std::vector<FoundTarget> CollectGameTargets() {
-    std::vector<FoundTarget> found;
-    if (gUIRootWindow != nullptr) Walk(gUIRootWindow, 0, found);
-    return found;
-}
-
 // ---- the hotkey strip, the hint card and the on-screen keyboard ----
 
 namespace {
 bool gHintSeen = true;   // no hint card until the launcher says it has not been dismissed
 
-// A key goes to the one table that owns it. The touch strip's keys and the controller's are the same thing: a tap is down then up
-// (the entries act on the down); the camera table's keys are read while held, so the controller sends their two halves apart.
-void SendKey(const KeyBinding& binding, controller::KeyPhase phase) {
-    CKeyTable* table = binding.table == KeyTable::System ? gKeyTable : binding.table == KeyTable::Game ? gKeyTableGame
-                       : binding.table == KeyTable::Shortcuts ? gKeyTableShortcuts
-                       : binding.table == KeyTable::Camera ? gKeyTableCamera : nullptr;
-    if (table == nullptr) return;
-    if (phase != controller::KeyPhase::Up) {
-        TPW_TOUCH_LOG("inject key table=%s code=%d down (table enabled=%d, entry found=%d)", table->mName, binding.key,
-                      table->mEnabled, table->Search(binding.key, binding.modifiers) >= 0 ? 1 : 0);
-        const int32_t down = table->KeyDown(binding.key, binding.modifiers);
-        TPW_TOUCH_LOG("inject key table=%s code=%d down answered %d", table->mName, binding.key, down);
-    }
-    if (phase != controller::KeyPhase::Down) {
-        const int32_t up = table->KeyUp(binding.key, binding.modifiers);
-        TPW_TOUCH_LOG("inject key table=%s code=%d up answered %d", table->mName, binding.key, up);
-    }
+// The strip's key: a tap, into the same tables the controller's keys reach.
+void SendStripKey(const KeyBinding& binding) {
+    TPW_TOUCH_LOG("inject key table=%d code=%d", static_cast<int>(binding.table), binding.key);
+    SendGameKey(binding, controller::KeyPhase::Tap);
 }
-
-void SendStripKey(const KeyBinding& binding) { SendKey(binding, controller::KeyPhase::Tap); }
 
 // TPW_TOUCH_LOG's picture of the game at a tap: whether its UI takes pointer input, who has the pointer and the keys.
 std::string LogGameState() {
@@ -355,18 +243,6 @@ std::string LogGameState() {
     return text;
 }
 
-// The on-screen keyboard (SDL text input; the Steam keyboard on a Deck): for a text field the game is editing, or when the
-// player asked for it with the strip. Never for the park.
-void UpdateTextInput() {
-    SDL_Window* window = SDL_GetKeyboardFocus();
-    if (window == nullptr) return;
-    const bool editing = gUIKeyboardWindow != nullptr && gUIKeyboardWindow->WhatAmI() == 5;   // an edit box
-    switch (NextTextInputStep(editing, Overlay().keyboardAsked, SDL_TextInputActive(window))) {
-    case TextInputStep::Start: SDL_StartTextInput(window); break;
-    case TextInputStep::Stop: SDL_StopTextInput(window); break;
-    case TextInputStep::Keep: break;
-    }
-}
 }  // namespace
 
 void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen) {
@@ -382,14 +258,6 @@ void UseHotkeyStrip(bool hintSeen, std::function<void()> saveHintSeen) {
         Overlay().hintVisible = !gHintSeen && InPark();
         UpdateTextInput();
     };
-}
-
-void UseControllerHooks(bool guideSeen, std::function<void()> saveGuideSeen) {
-    controller::gKey = &SendKey;
-    controller::gInPark = &InPark;
-    controller::gUpdateKeyboard = &UpdateTextInput;
-    controller::gGuideAlreadySeen = guideSeen;
-    controller::gGuideSeen = std::move(saveGuideSeen);
 }
 
 void UseGameWindowTargets() {

@@ -5,8 +5,11 @@
 // (or TPW_GAME_DIR) the launcher's own window (launcher/ui/) opens first: the player drops
 // their discs there, and Play starts the chosen edition from the verified data folder.
 #include <SDL3/SDL.h>
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
 #include "controller/controller_input.h"
+#include "controller_ui_targets.h"
+#endif
+#ifdef TPW_TOUCH_INPUT
 #include "touch/desktop_interface_scale.h"
 #include "touch/touch_input.h"
 #include "touch_ui_targets.h"
@@ -1466,6 +1469,8 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         }
         tpw::touch::gConfirmStyle = tpw::touch::ConfirmStyleFromSetting(backend.Setting(tpw::ui::kTouchConfirmKey));
         if (tpw::touch::gEnabled) tpw::Log("touch confirm: %s (the launcher's Settings)", tpw::ui::kTouchConfirmValues[tpw::ui::TouchConfirmChoice(backend.Setting(tpw::ui::kTouchConfirmKey))]);
+#endif
+#ifdef TPW_CONTROLLER_INPUT
         {   // The native controller layer (platform/controller/): on unless the Settings box's Controller says off. A test run can
             // force it with TPW_CONTROLLER=0 or 1. With no gamepad connected it does nothing either way.
             tpw::controller::gSettings = tpw::controller::LoadSettings([&backend](const char* key) { return backend.Setting(key); });
@@ -1478,8 +1483,9 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
                         tpw::Log("controller guide: not saved: %s", saveError.c_str());
                 });
                 const tpw::controller::Settings& c = tpw::controller::gSettings;
-                tpw::Log("controller: on (pointer speed %d, stick dead zone %d%%, triggers %s; the launcher's Settings)", c.pointerSpeed,
-                         c.deadZonePercent, c.triggersClick ? "click" : "off");
+                tpw::Log("controller: on (pointer speed %d, stick dead zone %d%%, triggers %s, snap %s; the launcher's Settings)", c.pointerSpeed,
+                         c.deadZonePercent, c.triggersClick ? "click" : "off",
+                         c.snapToButtons ? tpw::controller::kSnapStrengthValues[static_cast<int>(c.snapStrength)] : "off");
             }
         }
 #endif

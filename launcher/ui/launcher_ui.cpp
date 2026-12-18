@@ -6,7 +6,7 @@
 #include "updater.h"
 #include "versions.h"
 
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
 #include "controller_keys.h"
 #endif
 
@@ -234,6 +234,8 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     touchControls_ = TouchControlsChoice(backend_.Setting(kTouchControlsKey));
     touchSize_ = TouchSizeChoice(backend_.Setting(kTouchSizeKey));
     touchConfirm_ = TouchConfirmChoice(backend_.Setting(kTouchConfirmKey));
+#endif
+#ifdef TPW_CONTROLLER_INPUT
     {   // the Controller section
         namespace c = tpw::controller;
         controllerOn_ = backend_.Setting(c::kEnabledKey) != "0";
@@ -246,6 +248,10 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
         controllerSpeed_ = number(c::kPointerSpeedKey, c::kPointerSpeedDefault, c::kPointerSpeedMin, c::kPointerSpeedMax);
         controllerDeadZone_ = number(c::kDeadZoneKey, c::kDeadZoneDefault, c::kDeadZoneMin, c::kDeadZoneMax);
         controllerTriggers_ = backend_.Setting(c::kTriggersKey) != "0";
+        controllerSnap_ = backend_.Setting(c::kSnapKey) != "0";
+        controllerSnapStrength_ = static_cast<int>(c::kSnapStrengthDefault);
+        for (int i = 0; i < c::kSnapStrengthCount; ++i)
+            if (backend_.Setting(c::kSnapStrengthKey) == c::kSnapStrengthValues[i]) controllerSnapStrength_ = i;
         for (int slot = 0; slot < 4; ++slot) {
             controllerButton_[slot] = slot;   // the first four choices are the defaults for A B X Y
             const std::string saved = backend_.Setting(c::kButtonKeys[slot]);
@@ -1631,6 +1637,8 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
 #ifdef TPW_TOUCH_INPUT
     bodyH += 3 * rowH;   // Touch controls, Touch button size, Touch confirm
+#endif
+#ifdef TPW_CONTROLLER_INPUT
     bodyH += text_.LineHeight(style::kBodyBold) + 4 + kControllerRows * rowH;   // the Controller section
 #endif
     float ph = std::min(w.h - 2 * metric::kMargin, titleH + bodyH + 40);
@@ -1904,6 +1912,8 @@ void LauncherUi::DrawSettings(const Rect& w) {
         }
         y += rowH;
     }
+#endif
+#ifdef TPW_CONTROLLER_INPUT
     {   // The Controller section: the layer built into the game (platform/controller/). Changes apply the next time the game starts.
         namespace c = tpw::controller;
         auto keep = [this](const char* key, const std::string& value) {
@@ -1959,6 +1969,28 @@ void LauncherUi::DrawSettings(const Rect& w) {
             controllerTriggersRect_ = {row.Right() - 12 - 56, row.CentreY() - 16, 56, 32};
             if (ui_.Toggle("controller-triggers", controllerTriggersRect_, controllerTriggers_, controllerOn_))
                 keep(c::kTriggersKey, controllerTriggers_ ? "1" : "0");
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            rowText(row, "Snap pointer to buttons", "The pointer settles on a button when you let go of the stick", 56);
+            controllerSnapRect_ = {row.Right() - 12 - 56, row.CentreY() - 16, 56, 32};
+            if (ui_.Toggle("controller-snap", controllerSnapRect_, controllerSnap_, controllerOn_))
+                keep(c::kSnapKey, controllerSnap_ ? "1" : "0");
+            y += rowH;
+        }
+        {
+            Rect row{in.x, y, in.w, rowH - 6};
+            canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+            const float segW = 210;
+            rowText(row, "Snap strength", "How far a button pulls the pointer", segW);
+            controllerSnapStrengthRect_ = {row.Right() - 12 - segW, row.CentreY() - 18, segW, 36};
+            static const std::vector<std::string> choices = {c::kSnapStrengthWords[0], c::kSnapStrengthWords[1], c::kSnapStrengthWords[2]};
+            const bool usable = controllerOn_ && controllerSnap_;
+            if (ui_.Segmented("controller-snap-strength", controllerSnapStrengthRect_, choices, std::vector<bool>(choices.size(), usable),
+                              controllerSnapStrength_))
+                keep(c::kSnapStrengthKey, c::kSnapStrengthValues[controllerSnapStrength_]);
             y += rowH;
         }
         for (int slot = 0; slot < 4; ++slot) {

@@ -1,5 +1,5 @@
 // What touch draws over the game's picture (the present target, like the cursor): the Confirm and Cancel chips, the hotkey strip,
-// the hint card, and the controller's button guide.
+// the hint card, and the controller's button guide and focus ring.
 // TouchInput keeps the state; tpw::SwapBuffers draws it after the cursor, so a frame dump shows what the player sees.
 #pragma once
 
@@ -8,6 +8,7 @@
 
 #include "chips.h"
 #include "hotstrip.h"
+#include "slop.h"
 
 namespace tpw {
 // platform/window.cpp: where a window point lands on the frame about to be presented: pixel = point * scale + offset, on a
@@ -40,6 +41,9 @@ struct OverlayState {
     bool guideVisible = false;
     HintLayout guide;
     std::vector<std::string> guideLines;
+    // The snapping pointer's ring (controller_input.cpp): drawn around the button the pointer is on, in window points, plain lines.
+    bool focusVisible = false;
+    Box focusBox;
 };
 OverlayState& Overlay();
 

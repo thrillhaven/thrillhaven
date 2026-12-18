@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "mobile_hooks.h"
+#include "pad_identity.h"
 #include "platform.h"
 #include "touch/overlay.h"
 
@@ -34,6 +35,7 @@ std::function<void()> gUpdateKeyboard;
 std::function<void()> gGuideSeen;
 bool gGuideAlreadySeen = false;
 std::function<void(const std::string&)> gLogSink;
+std::function<bool(SnapWorld&)> gSnapWorld;
 
 namespace {
 bool LogRequested() {
@@ -53,6 +55,18 @@ void Say(const char* format, ...) {
 }
 
 constexpr std::uint32_t kZoomFirstRepeatMs = 350, kZoomRepeatMs = 130;
+// On Windows and the Mac a player on the keyboard and mouse has a keyboard: the on-screen one stays out of their way. A Linux
+// handheld's trackpad is a mouse too, and a text box there still needs the Steam keyboard.
+#if defined(__linux__)
+constexpr bool kKeyboardFollowsMouse = true;
+#else
+constexpr bool kKeyboardFollowsMouse = false;
+#endif
+
+std::string EnvOrEmpty(const char* name) {
+    const char* value = std::getenv(name);
+    return value != nullptr ? value : "";
+}
 constexpr std::size_t kMaxQueued = 256;
 
 int Index(int sdlButton) { return sdlButton == SDL_BUTTON_RIGHT ? 1 : 0; }
@@ -112,16 +126,21 @@ bool ControllerInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
             return false;
         }
         pads_.insert(id);
-        Say("%s connected (%d connected)%s", name != nullptr ? name : "a gamepad", static_cast<int>(pads_.size()),
-            name != nullptr && std::string(name).find("Steam") != std::string::npos ? ", Steam Input's own" : "");
+        identityPending_.insert(id);
+        Say("%s connected (%d connected)", name != nullptr ? name : "a gamepad", static_cast<int>(pads_.size()));
         return false;
     }
     case SDL_EVENT_GAMEPAD_REMOVED: {
         const SDL_JoystickID id = event.gdevice.which;
         ignored_.erase(id);
+        identityPending_.erase(id);
         if (pads_.erase(id) != 0) {
             Say("a gamepad disconnected (%d left)", static_cast<int>(pads_.size()));
-            if (pads_.empty()) Release(dispatch);
+            if (pads_.empty()) {
+                Release(dispatch);
+                ClearSnap("the last gamepad went");
+                Source().Reset();   // no pad, no controller in use: the display is the touch controls' again
+            }
         }
         return false;
     }
@@ -153,26 +172,58 @@ bool ControllerInput::Handle(const SDL_Event& event, const Dispatch& dispatch) {
             pointerKnown_ = true;
             delivered_ = queued_ = pointer_;
             deliveredKnown_ = queuedKnown_ = true;
+            // A pointer the real mouse moved is no longer on the button the stick settled it on.
+            if (snap_.snapped || glideActive_) ClearSnap("the real pointer moved");
+            NoteKeyboardMouse(MsOf(event, nowNs_), "mouse moved", true, std::sqrt(event.motion.xrel * event.motion.xrel + event.motion.yrel * event.motion.yrel), dispatch);
         }
         return false;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         if (event.button.which == SDL_TOUCH_MOUSEID) return false;
-        if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) return false;
+        if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) {
+            if (event.button.down) NoteKeyboardMouse(MsOf(event, nowNs_), "mouse button", false, 0.0f, dispatch);
+            return false;
+        }
         EchoGuard& guard = GuardFor(event.button.button);
         const std::uint32_t ms = MsOf(event, nowNs_);
         const bool swallow = event.button.down ? guard.RealDown(ms) : guard.RealUp();
         if (swallow) CONTROLLER_LOG("a real mouse button %d %s dropped: it echoes the pad's", event.button.button,
                                     event.button.down ? "press" : "release");
+        else if (event.button.down) NoteKeyboardMouse(ms, "mouse button", false, 0.0f, dispatch);
         return swallow;
     }
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (event.wheel.which != SDL_TOUCH_MOUSEID) NoteKeyboardMouse(MsOf(event, nowNs_), "mouse wheel", false, 0.0f, dispatch);
+        return false;
+    case SDL_EVENT_KEY_DOWN:
+        NoteKeyboardMouse(MsOf(event, nowNs_), "key", false, 0.0f, dispatch);
+        return false;
     default:
         return false;
     }
 }
 
 void ControllerInput::NoteActive(std::uint32_t nowMs) {
-    if (Source().NoteController(nowMs)) Say("in use: chips and strip hide");
+    const bool wasKeyboardMouse = Source().Current() == InputSource::KeyboardMouse;
+    if (Source().NoteController(nowMs)) {
+        Say("in use: chips and strip hide");
+        if (wasKeyboardMouse) CONTROLLER_LOG("source: keyboard and mouse -> controller (real pad input)");
+    }
+}
+
+// A real key, mouse move, press or wheel step. Only while a pad is connected: with none, nothing here changes at all. It hands the
+// display to the keyboard and mouse unless it echoes a pad event just made; on the switch the pad lets go of everything it held
+// and the snap and its ring end the same pass.
+void ControllerInput::NoteKeyboardMouse(std::uint32_t nowMs, const char* what, bool isMove, float movePoints, const Dispatch& dispatch) {
+    if (pads_.empty()) return;
+    const RealInput result = isMove ? Source().NoteMouseMove(nowMs, movePoints) : Source().NoteKeyOrClick(nowMs);
+    if (result == RealInput::Echo) {
+        CONTROLLER_LOG("echo: %s within %d ms of pad input (Steam's desktop layout?): not a switch", what, static_cast<int>(kSourceEchoMs));
+    } else if (result == RealInput::Switched) {
+        CONTROLLER_LOG("source: controller -> keyboard and mouse (%s)", what);
+        ClearSnap("keyboard or mouse in use");
+        Release(dispatch);
+    }
 }
 
 void ControllerInput::EnsurePointer() {
@@ -392,9 +443,11 @@ void ControllerInput::Poll(const Dispatch& dispatch) {
     const bool idle = pads_.empty() && pending_.empty() && !guideOpen_;
     if (idle) {
         if (overlay.guideVisible) overlay.guideVisible = false;
+        if (overlay.focusVisible) overlay.focusVisible = false;
         previousPollNs_ = 0;
         return;
     }
+    LogPadIdentities();
     const std::uint32_t nowMs = static_cast<std::uint32_t>(nowNs_ / SDL_NS_PER_MS);
     const float seconds = previousPollNs_ == 0 || nowNs_ <= previousPollNs_
                               ? 1.0f / 60.0f
@@ -415,19 +468,36 @@ void ControllerInput::Poll(const Dispatch& dispatch) {
         nextZoomMs_[side] = nowMs + kZoomRepeatMs;
         QueueWheel(side == 0 ? 1 : -1);
     }
-    // The left stick moves the pointer.
+    // The left stick moves the pointer; with the snap on, slowly while it rides a button, and a settle glides it onto one.
     if (frame_.width > 1.0f && frame_.height > 1.0f) {
+        const bool snapping = SnapInUse();
+        Vec2 pointerPush;
         for (const StickEntry& stick : kSticks) {
             if (stick.use != StickUse::Pointer) continue;
             const Vec2 push = StickVector(axes_[stick.xAxis], axes_[stick.yAxis], gSettings.deadZonePercent);
-            if (push.x == 0.0f && push.y == 0.0f) continue;
+            pointerPush = push;
+            if (push.x == 0.0f && push.y == 0.0f) {
+                if (glideActive_) {   // the settle's glide, a step a pass
+                    const std::uint32_t elapsed = nowMs - glideStartMs_;
+                    const Vec2 at = GlidePoint(glideFrom_, glideTo_, elapsed, kSnapGlideMs);
+                    if (at.x != pointer_.x || at.y != pointer_.y) {
+                        pointer_ = at;
+                        QueueMotion();
+                    }
+                    if (elapsed >= kSnapGlideMs) glideActive_ = false;
+                }
+                continue;
+            }
+            glideActive_ = false;   // the stick takes the pointer back
             EnsurePointer();
-            const Vec2 next = StepPointer(pointer_, push, seconds, gSettings.pointerSpeed, frame_.width, frame_.height);
+            const float slow = snapping ? StickSpeedFactor(snap_, push, gSettings.snapStrength) : 1.0f;
+            const Vec2 next = StepPointer(pointer_, push, seconds * slow, gSettings.pointerSpeed, frame_.width, frame_.height);
             if (next.x != pointer_.x || next.y != pointer_.y) {
                 pointer_ = next;
                 QueueMotion();
             }
         }
+        UpdateSnap(pointerPush, nowMs);
     }
     // The right stick scrolls the camera as the camera keys do, added to what a two-finger touch pan set this pass.
     for (const StickEntry& stick : kSticks) {
@@ -439,8 +509,94 @@ void ControllerInput::Poll(const Dispatch& dispatch) {
         tpw::mobile::SetDesktopCameraAxes(std::clamp(x + pan.x, -1.0f, 1.0f), std::clamp(y + pan.y, -1.0f, 1.0f));
     }
     DeliverQueued(dispatch);
-    if (gUpdateKeyboard) gUpdateKeyboard();
+    if (gUpdateKeyboard && (kKeyboardFollowsMouse || Source().Current() != InputSource::KeyboardMouse)) gUpdateKeyboard();
     UpdateGuide(nowMs);
+}
+
+// ---- the snapping pointer ----
+
+// The snap acts only while a pad is connected, it was the last input used, and the player has it on.
+bool ControllerInput::SnapInUse() const { return !pads_.empty() && ControllerInUse() && gSettings.snapToButtons; }
+
+void ControllerInput::ClearSnap(const char* why) {
+    const bool was = snap_.snapped || glideActive_;
+    snap_ = SnapState{};
+    glideActive_ = false;
+    touch::OverlayState& overlay = touch::Overlay();
+    if (overlay.focusVisible) overlay.focusVisible = false;
+    if (was) CONTROLLER_LOG("snap: cleared (%s)", why);
+}
+
+// Once a pass, after the stick moved the pointer. The game is asked for its controls only when the answer matters: while on a
+// button, and the pass the stick comes back to rest.
+void ControllerInput::UpdateSnap(Vec2 push, std::uint32_t nowMs) {
+    touch::OverlayState& overlay = touch::Overlay();
+    if (!SnapInUse()) {
+        if (snap_.snapped || glideActive_) ClearSnap("snap not in use");
+        snap_.pushing = false;
+        return;
+    }
+    const bool atRest = push.x == 0.0f && push.y == 0.0f;
+    const bool justRested = snap_.pushing && atRest;
+    SnapBlock block = holders_[0] != 0 || holders_[1] != 0 ? SnapBlock::ButtonHeld : SnapBlock::None;
+    std::vector<SnapTarget> targets;
+    if (snap_.snapped || justRested) {
+        SnapWorld world;
+        if (gSnapWorld && gSnapWorld(world)) {
+            targets = OnScreen(world.targets, frame_.width, frame_.height);
+            if (block == SnapBlock::None) block = world.block;
+        }
+    }
+    EnsurePointer();
+    const SnapDecision decision = ChooseSnap(targets, pointer_, push, snap_, gSettings.snapStrength, block);
+    snap_ = decision.state;
+    switch (decision.event) {
+    case SnapEvent::Settled:
+        glideActive_ = true;
+        glideFrom_ = pointer_;
+        glideTo_ = decision.to;
+        glideStartMs_ = nowMs;
+        CONTROLLER_LOG("snap: to id=%d kind=%d box=%.0f,%.0f,%.0f,%.0f dist=%.1f", snap_.target.id, snap_.target.kind,
+                       static_cast<double>(snap_.target.box.left), static_cast<double>(snap_.target.box.top),
+                       static_cast<double>(snap_.target.box.Width()), static_cast<double>(snap_.target.box.Height()),
+                       static_cast<double>(touch::DistanceToBox(snap_.target.box, pointer_.x, pointer_.y)));
+        break;
+    case SnapEvent::Released:
+    case SnapEvent::Cleared:
+        glideActive_ = false;
+        CONTROLLER_LOG("snap: released (%s)", decision.why);
+        break;
+    case SnapEvent::None:
+        break;
+    }
+    if (justRested && block != SnapBlock::None && decision.event == SnapEvent::None) CONTROLLER_LOG("snap: none (%s)", BlockWords(block));
+    const bool ring = snap_.snapped;
+    if (overlay.focusVisible != ring) overlay.focusVisible = ring;
+    if (ring) overlay.focusBox = snap_.target.box;
+}
+
+// ---- the pad's identity ----
+
+// One line a pad, once SDL has it open (the run loop opens it after the event): the ids, Steam's handle and Steam's environment,
+// which tell a Deck in Desktop Mode (Steam's desktop layout beside ours) from Game Mode (Steam's virtual pad only).
+void ControllerInput::LogPadIdentities() {
+    if (identityPending_.empty()) return;
+    for (const SDL_JoystickID id : identityPending_) {
+        PadIdentity pad;
+        const char* name = SDL_GetGamepadNameForID(id);
+        pad.name = name != nullptr ? name : "";
+        pad.vendor = SDL_GetGamepadVendorForID(id);
+        pad.product = SDL_GetGamepadProductForID(id);
+        pad.type = static_cast<int>(SDL_GetGamepadTypeForID(id));
+        SDL_Gamepad* open = SDL_GetGamepadFromID(id);
+        pad.steamHandle = open != nullptr && SDL_GetGamepadSteamHandle(open) != 0;
+        pad.steamDeck = EnvOrEmpty("SteamDeck");
+        pad.steamGamepadUi = EnvOrEmpty("SteamGamepadUI");
+        pad.desktop = EnvOrEmpty("XDG_CURRENT_DESKTOP");
+        pad.ignoreDevicesSet = !EnvOrEmpty("SDL_GAMECONTROLLER_IGNORE_DEVICES").empty();
+        Say("%s", DescribePad(pad).c_str());
+    }
+    identityPending_.clear();
 }
 
 // ---- the button guide ----
@@ -500,6 +656,7 @@ void ControllerInput::Release(const Dispatch& dispatch) {
     queuedKnown_ = false;
     previousPollNs_ = 0;
     touch::Overlay().guideVisible = false;
+    ClearSnap("everything let go");
 }
 
 }  // namespace tpw::controller

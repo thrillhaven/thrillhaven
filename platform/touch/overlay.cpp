@@ -7,6 +7,8 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include "chip_art.h"
 #include "gdi_text.h"
@@ -183,11 +185,63 @@ void DrawGuide(const OverlayState& state, const OverlayPlace& place) {
     Quad(p);
 }
 
+// ---- the focus ring: plain lines, no texture and no art ----
+
+struct RoundedRect {
+    float x0, y0, x1, y1, radius;
+};
+
+// The rectangle's outline as points, going round once; always the same count, so two of them make a band.
+void RoundedPoints(const RoundedRect& rect, std::vector<std::pair<float, float>>& out) {
+    constexpr int kSteps = 5;
+    const float radius = std::max(0.0f, std::min(rect.radius, std::min(rect.x1 - rect.x0, rect.y1 - rect.y0) * 0.5f));
+    const float centreX[4] = {rect.x1 - radius, rect.x1 - radius, rect.x0 + radius, rect.x0 + radius};
+    const float centreY[4] = {rect.y0 + radius, rect.y1 - radius, rect.y1 - radius, rect.y0 + radius};
+    for (int corner = 0; corner < 4; ++corner)
+        for (int step = 0; step <= kSteps; ++step) {
+            const float angle = (static_cast<float>(corner) * 90.0f - 90.0f + 90.0f * static_cast<float>(step) / kSteps) * 3.14159265f / 180.0f;
+            out.emplace_back(centreX[corner] + radius * std::cos(angle), centreY[corner] + radius * std::sin(angle));
+        }
+}
+
+// The band between two outlines, one colour.
+void Band(const RoundedRect& outer, const RoundedRect& inner, float red, float green, float blue, float alpha) {
+    std::vector<std::pair<float, float>> a, b;
+    RoundedPoints(outer, a);
+    RoundedPoints(inner, b);
+    glColor4f(red, green, blue, alpha);
+    glBegin(GL_QUADS);   // one quad a step round, only what the game's own GL header has
+    for (size_t i = 0; i < a.size(); ++i) {
+        const size_t next = (i + 1) % a.size();
+        glVertex2f(a[i].first, a[i].second);
+        glVertex2f(a[next].first, a[next].second);
+        glVertex2f(b[next].first, b[next].second);
+        glVertex2f(b[i].first, b[i].second);
+    }
+    glEnd();
+}
+
+// Around the button the pointer is on: a dark hairline, a white band and a soft inner line, so it reads on bright and dark panels.
+// Distances are window points out from the button's edge.
+void DrawFocusRing(const Box& points, const OverlayPlace& place) {
+    const Pixels p = ToPixels(points, place);
+    const float scale = std::max(0.5f, place.scaleX);
+    const auto outline = [&](float outset) {
+        const float d = outset * scale;
+        return RoundedRect{p.x0 - d, p.y0 - d, p.x0 + static_cast<float>(p.width) + d, p.y0 + static_cast<float>(p.height) + d,
+                           std::max(0.0f, (4.0f + outset) * scale)};
+    };
+    glDisable(GL_TEXTURE_2D);
+    Band(outline(3.5f), outline(2.5f), 0.0f, 0.0f, 0.0f, 0.55f);
+    Band(outline(2.5f), outline(0.5f), 1.0f, 1.0f, 1.0f, 0.85f);
+    Band(outline(0.5f), outline(-0.5f), 1.0f, 1.0f, 1.0f, 0.35f);
+}
+
 }  // namespace
 
 void DrawOverlay() {
     const OverlayState& state = Overlay();
-    if (!state.chipsVisible && !state.stripVisible && !state.hintVisible && !state.guideVisible) return;
+    if (!state.chipsVisible && !state.stripVisible && !state.hintVisible && !state.guideVisible && !state.focusVisible) return;
     OverlayPlace place;
     if (!OverlayPlacement(place) || place.surfaceWide <= 0 || place.surfaceHigh <= 0) return;
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -219,6 +273,7 @@ void DrawOverlay() {
     }
     if (state.hintVisible) DrawHint(state, place);
     if (state.guideVisible) DrawGuide(state, place);
+    if (state.focusVisible) DrawFocusRing(state.focusBox, place);
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);

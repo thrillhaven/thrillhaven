@@ -8,14 +8,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <functional>
 #include <vector>
 
 #include "fit.h"
 #include "platform.h"
 #include "platform/online_boss.h"
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
 #include "mobile_hooks.h"
 #include "controller/controller_input.h"
+#endif
+#ifdef TPW_TOUCH_INPUT
 #include "touch/touch_input.h"
 #endif
 #ifdef __ANDROID__
@@ -427,14 +430,16 @@ void UGamework::Run() {
 #endif
 #ifdef TPW_PORT_FIX
     if (tpw::gPortPadAxis != nullptr) OpenPadSystem();   // gamepad: the launcher's Gamepad on
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
     if (tpw::controller::gEnabled) OpenPadSystem();      // the native controller layer: the launcher's Controller on
 #endif
 #endif
 #ifdef TPW_TOUCH_INPUT
     tpw::touch::TouchInput touch;
-    tpw::controller::ControllerInput controller;
     bool touchPointer = false;
+#endif
+#ifdef TPW_CONTROLLER_INPUT
+    tpw::controller::ControllerInput controller;
 #endif
     while (mRunning) {
 #ifdef TPW_PORT_FIX
@@ -675,10 +680,10 @@ void UGamework::Run() {
                 break;
             }
         };
-#ifdef TPW_TOUCH_INPUT
-        const tpw::touch::TouchInput::Dispatch dispatchTouch = [&](const SDL_Event& event) { dispatch(event, true); };
+#if defined(TPW_TOUCH_INPUT) || defined(TPW_CONTROLLER_INPUT)
+        const std::function<void(const SDL_Event&)> dispatchTouch = [&](const SDL_Event& event) { dispatch(event, true); };   // injected input: a finger's or the pad's
 #endif
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
         if (tpw::controller::gEnabled) controller.SetFrame(tpw::controller::CurrentFrame());
 #endif
         SDL_Event sdl;
@@ -686,14 +691,17 @@ void UGamework::Run() {
 #ifdef __ANDROID__
             if (tpw::mobile::HandleSliderDrag(sdl)) continue;
 #endif
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
             // The native controller layer: gamepad events are its own (the Free camera's Gamepad row hears them only with it
             // off), a pad coming or going is noted and left to the run loop below, a real mouse press that echoes a pad's is
-            // dropped, and a lost focus lets go of whatever the pad held.
+            // dropped, real keys and mouse input hand the display back to the keyboard and mouse (only while a pad is
+            // connected), and a lost focus lets go of whatever the pad held.
             if (tpw::controller::gEnabled) {
                 if (sdl.type == SDL_EVENT_WINDOW_FOCUS_LOST) controller.Release(dispatchTouch);
                 if (controller.Handle(sdl, dispatchTouch)) continue;
             }
+#endif
+#ifdef TPW_TOUCH_INPUT
             if (tpw::touch::gEnabled) {
                 if (touch.Handle(sdl, dispatchTouch)) continue;
                 if (sdl.type == SDL_EVENT_WINDOW_FOCUS_LOST) touch.Cancel(dispatchTouch);
@@ -714,6 +722,8 @@ void UGamework::Run() {
         if (!mRunning) break;
 #ifdef TPW_TOUCH_INPUT
         if (tpw::touch::gEnabled) touch.Poll(dispatchTouch);
+#endif
+#ifdef TPW_CONTROLLER_INPUT
         if (tpw::controller::gEnabled) controller.Poll(dispatchTouch);   // after touch's pass: its camera pan is added to
 #endif
         // The scripted clicks (--click): pass N moves the pointer and presses, pass N + 1 releases.
@@ -949,7 +959,7 @@ void UGamework::Run() {
         tpw::mobile::UpdateControls();
 #endif
         if (!Process()) mRunning = false;
-#ifdef TPW_TOUCH_INPUT
+#ifdef TPW_CONTROLLER_INPUT
         tpw::mobile::SetDesktopCameraAxes(0.0f, 0.0f);
 #endif
         if (tpw::config().probe) {

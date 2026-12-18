@@ -138,14 +138,17 @@ inline constexpr bool kLightningFlashRow = false;
 inline constexpr const char* kFullScreenKey = "fullscreen";
 // launcher.ini's key for the Settings box's "Renderer" (Linux only): what draws the game, "opengl" (absent: the system's
 // OpenGL, the default, the API the original draws with) or "vulkan" (the port's own Vulkan renderer, platform/vulkan/).
-#ifdef TPW_TOUCH_INPUT
-// The Settings box's Controller section (platform/controller/): Controller, Pointer speed, Stick dead zone, Triggers click, the
-// A, B, X and Y buttons, the button guide, and on Linux (the Steam Deck) the layout install button.
+#ifdef TPW_CONTROLLER_INPUT
+// The Settings box's Controller section (platform/controller/): Controller, Pointer speed, Stick dead zone, Triggers click, Snap
+// pointer to buttons, Snap strength, the A, B, X and Y buttons, the button guide, and on Linux (the Steam Deck) the layout install
+// button.
 #if defined(__linux__)
-inline constexpr int kControllerRows = 10;
+inline constexpr int kControllerRows = 12;
 #else
-inline constexpr int kControllerRows = 9;
+inline constexpr int kControllerRows = 11;
 #endif
+#endif
+#ifdef TPW_TOUCH_INPUT
 inline constexpr const char* kTouchControlsKey = "touch_controls";
 inline constexpr const char* kTouchControlsValues[] = {"auto", "on", "off"};
 
@@ -583,11 +586,17 @@ public:
     Rect TouchSizeRect() const { return settingsOpen_ ? touchSizeRect_ : Rect{}; }
     int TouchSizeSelection() const { return touchSize_; }
     Rect TouchConfirmRect() const { return settingsOpen_ ? touchConfirmRect_ : Rect{}; }
+    int TouchConfirmSelection() const { return touchConfirm_; }
+#endif
+#ifdef TPW_CONTROLLER_INPUT
     Rect ControllerOnRect() const { return settingsOpen_ ? controllerOnRect_ : Rect{}; }
     Rect ControllerButtonRect(int slot) const { return settingsOpen_ && slot >= 0 && slot < 4 ? controllerButtonRects_[slot] : Rect{}; }
     Rect ControllerLayoutRect() const { return settingsOpen_ ? controllerLayoutRect_ : Rect{}; }   // empty off a Linux computer
     const std::string& LayoutMessage() const { return layoutMessage_; }
-    int TouchConfirmSelection() const { return touchConfirm_; }
+    Rect ControllerSnapRect() const { return settingsOpen_ ? controllerSnapRect_ : Rect{}; }
+    Rect ControllerSnapStrengthRect() const { return settingsOpen_ ? controllerSnapStrengthRect_ : Rect{}; }
+    bool ControllerSnapOn() const { return controllerSnap_; }
+    int ControllerSnapStrength() const { return controllerSnapStrength_; }
 #endif
     // For the tests: the Renderer row shown or not, whatever the system (the launcher's own is kRendererRow).
     void ShowRendererRow(bool shown) { rendererRow_ = shown; }
@@ -777,8 +786,13 @@ private:
     Rect touchSizeRect_;
     int touchConfirm_ = 1;     // the Settings box's "Touch confirm": 0 gestures, 1 both (the default), 2 chips only
     Rect touchConfirmRect_;
+#endif
+#ifdef TPW_CONTROLLER_INPUT
     // The Settings box's Controller section (platform/controller/controller_keys.h has the launcher.ini keys).
     bool controllerOn_ = true;
+    bool controllerSnap_ = true;               // "Snap pointer to buttons"
+    int controllerSnapStrength_ = 1;           // "Snap strength": 0 Low, 1 Medium, 2 High
+    Rect controllerSnapRect_, controllerSnapStrengthRect_;
     int controllerSpeed_ = 5;
     int controllerDeadZone_ = 15;
     bool controllerTriggers_ = true;

@@ -209,11 +209,22 @@ option(TPW_BUILD_TOUCH "Build the touch recogniser and Mac/Linux game input" OFF
 if(TPW_BUILD_TOUCH AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR TPW_LINUX))
   set(TPW_DESKTOP_TOUCH ON)
 endif()
+# The native controller layer (platform/controller, TPW_CONTROLLER_INPUT in the code): a gamepad plays the game, and the pointer
+# snaps to buttons. Behind its own flag, off unless asked, on Windows, the Mac and Linux. Desktop touch brings it too, as it always
+# did on the Mac and Linux. A build without it has none of its code, so a keyboard and mouse player's build is the build it was.
+option(TPW_BUILD_CONTROLLER "Build the native controller layer (Windows, Mac and Linux)" OFF)
+if(TPW_DESKTOP_TOUCH OR (TPW_BUILD_CONTROLLER AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR TPW_LINUX OR WIN32)))
+  set(TPW_CONTROLLER_LAYER ON)
+endif()
+# The controller layer's pure code and the touch pieces it reads (no SDL window): what the host tests link.
+set(TPW_CONTROLLER_PURE_SOURCES platform/controller/controller_map.cpp platform/controller/snap.cpp platform/controller/pad_identity.cpp)
+# What the layer draws and reads from the touch folder: the overlay (guide, ring), its art and words, the key bindings, the hit-slop geometry.
+set(TPW_CONTROLLER_TOUCH_SOURCES platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp)
 if(TPW_BUILD_TOUCH)
   enable_testing()
-  add_library(tpw_touch STATIC platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp
-              platform/controller/controller_map.cpp)
+  add_library(tpw_touch STATIC platform/touch/gesture.cpp ${TPW_CONTROLLER_TOUCH_SOURCES} ${TPW_CONTROLLER_PURE_SOURCES})
   target_include_directories(tpw_touch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform ${CMAKE_CURRENT_SOURCE_DIR}/platform/touch ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)
+  set(TPW_CONTROLLER_CORE tpw_touch)
   add_executable(tpw_touch_gestures_tests tests/host_touch_gestures.cpp)
   target_link_libraries(tpw_touch_gestures_tests PRIVATE tpw_touch)
   add_test(NAME touch_gestures COMMAND tpw_touch_gestures_tests)
@@ -227,9 +238,21 @@ if(TPW_BUILD_TOUCH)
   target_link_libraries(tpw_touch_hotstrip_tests PRIVATE tpw_touch)
   add_test(NAME touch_hotstrip COMMAND tpw_touch_hotstrip_tests)
   # The controller layer's mapping table, stick and trigger arithmetic, input-source rules and echo guard: no SDL window.
+endif()
+if(NOT TPW_BUILD_TOUCH AND TPW_BUILD_CONTROLLER)
+  enable_testing()
+  add_library(tpw_controller_core STATIC ${TPW_CONTROLLER_TOUCH_SOURCES} ${TPW_CONTROLLER_PURE_SOURCES})
+  target_include_directories(tpw_controller_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform ${CMAKE_CURRENT_SOURCE_DIR}/platform/touch ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)
+  set(TPW_CONTROLLER_CORE tpw_controller_core)
+endif()
+if(TPW_CONTROLLER_CORE)
   add_executable(tpw_controller_map_tests tests/host_controller_map.cpp)
-  target_link_libraries(tpw_controller_map_tests PRIVATE tpw_touch)
+  target_link_libraries(tpw_controller_map_tests PRIVATE ${TPW_CONTROLLER_CORE})
   add_test(NAME controller_map COMMAND tpw_controller_map_tests)
+  # The snapping pointer's decisions, its spatial functions and the input-source rules: pure, no SDL window.
+  add_executable(tpw_controller_snap_tests tests/host_controller_snap.cpp)
+  target_link_libraries(tpw_controller_snap_tests PRIVATE ${TPW_CONTROLLER_CORE})
+  add_test(NAME controller_snap COMMAND tpw_controller_snap_tests)
 endif()
 # Synthetic overlapping sprites through the same pass state and depth ordering as the world draw.
 if(TPW_BUILD_ASSETS_TESTS)
@@ -290,10 +313,14 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
   file(GLOB TPW_PLATFORM_SOURCES CONFIGURE_DEPENDS platform/*.cpp ${TPW_DECOMP_DIR}/platform/*.cpp)
   list(REMOVE_DUPLICATES TPW_PLATFORM_SOURCES)
   add_library(tpw_platform STATIC ${TPW_PLATFORM_SOURCES})
+  if(TPW_CONTROLLER_LAYER)
+    target_compile_definitions(tpw_platform PRIVATE TPW_CONTROLLER_INPUT)
+    target_sources(tpw_platform PRIVATE ${TPW_CONTROLLER_TOUCH_SOURCES} ${TPW_CONTROLLER_PURE_SOURCES} platform/touch/overlay.cpp
+                 platform/controller/controller_input.cpp)
+  endif()
   if(TPW_DESKTOP_TOUCH)
     target_compile_definitions(tpw_platform PRIVATE TPW_TOUCH_INPUT)
-    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp platform/touch/slop.cpp platform/touch/chips.cpp platform/touch/hotstrip.cpp platform/touch/chip_art.cpp platform/touch/touch_strings.cpp platform/touch/overlay.cpp
-                 platform/controller/controller_map.cpp platform/controller/controller_input.cpp)
+    target_sources(tpw_platform PRIVATE platform/touch/touch_input.cpp platform/touch/gesture.cpp)
   endif()
   target_include_directories(tpw_platform PUBLIC ${TPW_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/platform ${TPW_DECOMP_DIR}/platform)
   target_include_directories(tpw_platform PRIVATE ${TPW_DECOMP_DIR}/assets)   # gold_rides.cpp's gold_ride_table.h
@@ -378,6 +405,10 @@ if(TPW_BUILD_LAUNCHER AND (OpenGL_FOUND OR TPW_LINUX OR ANDROID) AND Python3_FOU
     if(TPW_MOVIES)
       target_compile_definitions(tpw_launcher_objects PRIVATE TPW_ANDROID_MOVIES=1)
     endif()
+  endif()
+  if(TPW_CONTROLLER_LAYER)
+    # The controller layer reads the game's window tree (the snapping pointer's controls, its keys, the on-screen keyboard).
+    target_sources(tpw_launcher_objects PRIVATE launcher/game_ui_tree.cpp launcher/controller_ui_targets.cpp)
   endif()
   if(TPW_DESKTOP_TOUCH)
     # Desktop touch reuses the Android interface scale (115 and 125 percent) through platform/touch/desktop_interface_scale.cpp.
@@ -571,10 +602,16 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
     add_executable(tpw_touch_input_tests platform/tests/touch_input_tests.cpp)
     target_link_libraries(tpw_touch_input_tests PRIVATE tpw_platform)
     add_test(NAME touch_input COMMAND tpw_touch_input_tests)
+  endif()
+  if(TPW_CONTROLLER_LAYER)
     # The controller layer end to end through the real run loop: gamepad events pushed as SDL's own, the pointer, clicks, keys,
-    # camera pan, hot plug, zero pads, and the touch/controller display switch.
+    # camera pan, hot plug, zero pads, the snapping pointer, the display switch, and a keyboard and mouse run that must come out
+    # the same with the layer off, on with no pad, and on with an idle pad.
     add_executable(tpw_controller_input_tests platform/tests/controller_input_tests.cpp)
     target_link_libraries(tpw_controller_input_tests PRIVATE tpw_platform)
+    if(TPW_DESKTOP_TOUCH)
+      target_compile_definitions(tpw_controller_input_tests PRIVATE TPW_TOUCH_INPUT)
+    endif()
     add_test(NAME controller_input COMMAND tpw_controller_input_tests)
   endif()
   set_tests_properties(fixed_clock PROPERTIES ENVIRONMENT "TPW_FIXED_CLOCK=1000")
@@ -1663,9 +1700,12 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   target_include_directories(tpw_launcher_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/launcher/ui ${CMAKE_CURRENT_SOURCE_DIR}/launcher/net)
   target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb ${TPW_DECOMP_DIR}/platform)   # path_text.h
   target_link_libraries(tpw_launcher_ui PUBLIC SDL3::SDL3 tpw_assets ZLIB::ZLIB)
+  if(TPW_CONTROLLER_LAYER)
+    target_compile_definitions(tpw_launcher_ui PUBLIC TPW_CONTROLLER_INPUT)
+    target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)   # controller_keys.h
+  endif()
   if(TPW_DESKTOP_TOUCH)
     target_compile_definitions(tpw_launcher_ui PUBLIC TPW_TOUCH_INPUT)
-    target_include_directories(tpw_launcher_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/controller)   # controller_keys.h
   endif()
   # The launcher's version: launcher/VERSION.txt is the one place it is written (not launcher/VERSION: launcher/ is an
   # include folder, and on a case-blind disk that name would stand in for the C++ header <version>). The window's corner,
