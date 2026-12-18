@@ -223,6 +223,8 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     fullScreen_ = backend_.Setting(kFullScreenKey) != "0";
 #ifdef TPW_TOUCH_INPUT
     touchControls_ = TouchControlsChoice(backend_.Setting(kTouchControlsKey));
+    touchSize_ = TouchSizeChoice(backend_.Setting(kTouchSizeKey));
+    touchConfirm_ = TouchConfirmChoice(backend_.Setting(kTouchConfirmKey));
 #endif
     renderer_ = backend_.Setting(kRendererKey) == "vulkan" ? 1 : 0;   // OpenGL unless Vulkan was chosen
     fillNotch_ = backend_.Setting(kFillNotchKey) == "1";   // off by default: full screen stays below the notch
@@ -1606,7 +1608,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH + (rendererRow_ ? rowH : 0.0f) + (fillNotchRow_ ? rowH : 0.0f) +
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
 #ifdef TPW_TOUCH_INPUT
-    bodyH += rowH;
+    bodyH += 3 * rowH;   // Touch controls, Touch button size, Touch confirm
 #endif
     float ph = std::min(w.h - 2 * metric::kMargin, titleH + bodyH + 40);
     Rect panel{w.CentreX() - pw * 0.5f, w.CentreY() - ph * 0.5f, pw, ph};
@@ -1839,6 +1841,42 @@ void LauncherUi::DrawSettings(const Rect& w) {
         if (ui_.Segmented("touch-controls", touchControlsRect_, choices, std::vector<bool>(choices.size(), true), touchControls_)) {
             std::string err;
             if (!backend_.SaveSetting(kTouchControlsKey, kTouchControlsValues[touchControls_], err))
+                settingsMessage_ = "Cannot keep the setting: " + err;
+        }
+        y += rowH;
+    }
+    {
+        Rect row{in.x, y, in.w, rowH - 6};
+        canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+        const float segW = 210;
+        const float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+        text_.Draw(style::kBodyBold, row.x + 12, ty, "Touch button size", colour::kInk);
+        text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                   text_.Fit(style::kSmall, "Larger panels for fingers; needs Touch controls On", row.w - 12 - segW - 24, false),
+                   colour::kInkSoft);
+        static const std::vector<std::string> choices = {"Standard", "Large", "Larger"};
+        touchSizeRect_ = {row.Right() - 12 - segW, row.CentreY() - 18, segW, 36};
+        if (ui_.Segmented("touch-size", touchSizeRect_, choices, std::vector<bool>(choices.size(), true), touchSize_)) {
+            std::string err;
+            if (!backend_.SaveSetting(kTouchSizeKey, kTouchSizeValues[touchSize_], err))
+                settingsMessage_ = "Cannot keep the setting: " + err;
+        }
+        y += rowH;
+    }
+    {
+        Rect row{in.x, y, in.w, rowH - 6};
+        canvas_.FillRound(row, 10, colour::kYellowSoft.WithAlpha(120));
+        const float segW = 210;
+        const float ty = row.y + (row.h - text_.LineHeight(style::kBodyBold) - text_.LineHeight(style::kSmall)) * 0.5f;
+        text_.Draw(style::kBodyBold, row.x + 12, ty, "Touch confirm", colour::kInk);
+        text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                   text_.Fit(style::kSmall, "Place with a double tap, with buttons, or either", row.w - 12 - segW - 24, false),
+                   colour::kInkSoft);
+        static const std::vector<std::string> choices = {"Gestures", "Both", "Buttons"};
+        touchConfirmRect_ = {row.Right() - 12 - segW, row.CentreY() - 18, segW, 36};
+        if (ui_.Segmented("touch-confirm", touchConfirmRect_, choices, std::vector<bool>(choices.size(), true), touchConfirm_)) {
+            std::string err;
+            if (!backend_.SaveSetting(kTouchConfirmKey, kTouchConfirmValues[touchConfirm_], err))
                 settingsMessage_ = "Cannot keep the setting: " + err;
         }
         y += rowH;

@@ -200,7 +200,7 @@ void KeepSettings(const ImporterBackend& backend, const std::string& prefPath, c
                                      kRideBadgesKey, kSoundPanKey, kSeveralKeysKey, kWasdCameraKey, kFarZoomKey, kFullScreenKey,
                                      kRendererKey, kFillNotchKey, kFrameRateKey, kFreeCameraKey, kFreeSwipeKey, kFreeInvertKey,
 #ifdef TPW_TOUCH_INPUT
-                                     kTouchControlsKey,
+                                     kTouchControlsKey, kTouchSizeKey, kTouchConfirmKey,
 #endif
                                      kFreeSensitivityKey, kFreeFlySpeedKey, kFreeSmoothingKey, kFreeThroughGroundKey,
                                      kFreeGamepadKey, kDrawDistanceKey, kHideLightningFlashKey,

@@ -134,6 +134,24 @@ inline int TouchControlsChoice(std::string_view value) {
     if (value == kTouchControlsValues[2]) return 2;
     return 0;
 }
+// launcher.ini's key for the Settings box's "Touch button size": 100 (absent), 115 or 125, the Android interface scale's
+// presets, used only while Touch controls is on (platform/touch/desktop_interface_scale.h).
+inline constexpr const char* kTouchSizeKey = "touch_size";
+inline constexpr const char* kTouchSizeValues[] = {"100", "115", "125"};
+inline int TouchSizeChoice(std::string_view value) {
+    if (value == kTouchSizeValues[1]) return 1;
+    if (value == kTouchSizeValues[2]) return 2;
+    return 0;
+}
+// launcher.ini's key for the Settings box's "Touch confirm": how a placement is confirmed with touch. "gestures": a double
+// tap places and a two finger tap cancels; "both" (absent): those and Confirm and Cancel chips; "chips": the chips only.
+inline constexpr const char* kTouchConfirmKey = "touch_confirm";
+inline constexpr const char* kTouchConfirmValues[] = {"gestures", "both", "chips"};
+inline int TouchConfirmChoice(std::string_view value) {
+    if (value == kTouchConfirmValues[0]) return 0;
+    if (value == kTouchConfirmValues[2]) return 2;
+    return 1;
+}
 #endif
 // Play asks for it as --renderer does (launcher/main.cpp; --renderer wins when both are given).
 inline constexpr const char* kRendererKey = "renderer";
@@ -509,6 +527,10 @@ public:
 #ifdef TPW_TOUCH_INPUT
     Rect TouchControlsRect() const { return settingsOpen_ ? touchControlsRect_ : Rect{}; }
     int TouchControlsSelection() const { return touchControls_; }
+    Rect TouchSizeRect() const { return settingsOpen_ ? touchSizeRect_ : Rect{}; }
+    int TouchSizeSelection() const { return touchSize_; }
+    Rect TouchConfirmRect() const { return settingsOpen_ ? touchConfirmRect_ : Rect{}; }
+    int TouchConfirmSelection() const { return touchConfirm_; }
 #endif
     // For the tests: the Renderer row shown or not, whatever the system (the launcher's own is kRendererRow).
     void ShowRendererRow(bool shown) { rendererRow_ = shown; }
@@ -694,6 +716,10 @@ private:
 #ifdef TPW_TOUCH_INPUT
     int touchControls_ = 0;
     Rect touchControlsRect_;
+    int touchSize_ = 0;        // the Settings box's "Touch button size": 0 Standard, 1 Large (115%), 2 Larger (125%)
+    Rect touchSizeRect_;
+    int touchConfirm_ = 1;     // the Settings box's "Touch confirm": 0 gestures, 1 both (the default), 2 chips only
+    Rect touchConfirmRect_;
 #endif
     bool rendererRow_ = kRendererRow;   // whether the Settings box has the Renderer row
     int renderer_ = 0;              // the Settings box's "Renderer": 0 OpenGL (also when absent), 1 Vulkan

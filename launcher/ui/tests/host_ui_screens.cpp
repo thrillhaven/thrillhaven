@@ -4234,6 +4234,34 @@ void CheckTouchControls(SDL_Renderer* renderer) {
     backend.settings[kTouchControlsKey] = "on";
     LauncherUi reopened(renderer, backend);
     Check(reopened.TouchControlsSelection() == 1, "touch controls: saved On populates a new Settings instance");
+
+    // Touch button size (115 and 125 percent) and Touch confirm (gestures, both, chips) keep their own settings.
+    const Rect sizeRow = ui.TouchSizeRect();
+    const Rect confirmRow = ui.TouchConfirmRect();
+    Check(sizeRow.w > 0 && confirmRow.w > 0 && ui.TouchSizeSelection() == 0 && ui.TouchConfirmSelection() == 1 &&
+              backend.Setting(kTouchSizeKey).empty() && backend.Setting(kTouchConfirmKey).empty(),
+          "touch rows: default to Standard size and Both confirm without writing a setting");
+    const auto tapIn = [&](const Rect& r, int segment) {
+        const float x = r.x + r.w * (segment + 0.5f) / 3;
+        for (auto type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP}) {
+            ui.HandleEvent(ButtonEvent(type, x, r.CentreY()));
+            frame();
+        }
+    };
+    tapIn(sizeRow, 2);
+    CheckEq(backend.Setting(kTouchSizeKey), "125", "touch size: the third choice saves 125");
+    tapIn(sizeRow, 1);
+    CheckEq(backend.Setting(kTouchSizeKey), "115", "touch size: the second choice saves 115");
+    tapIn(confirmRow, 2);
+    CheckEq(backend.Setting(kTouchConfirmKey), "chips", "touch confirm: the third choice saves chips");
+    tapIn(confirmRow, 0);
+    CheckEq(backend.Setting(kTouchConfirmKey), "gestures", "touch confirm: the first choice saves gestures");
+    LauncherUi again(renderer, backend);
+    Check(again.TouchSizeSelection() == 1 && again.TouchConfirmSelection() == 0, "touch rows: saved choices populate a new Settings instance");
+    backend.settings[kTouchSizeKey] = "70";
+    backend.settings[kTouchConfirmKey] = "nonsense";
+    LauncherUi odd(renderer, backend);
+    Check(odd.TouchSizeSelection() == 0 && odd.TouchConfirmSelection() == 1, "touch rows: unknown values read as Standard and Both");
 }
 #endif
 
