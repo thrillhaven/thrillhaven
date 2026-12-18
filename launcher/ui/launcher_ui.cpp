@@ -219,6 +219,7 @@ LauncherUi::LauncherUi(SDL_Renderer* renderer, ImportBackend& backend)
     frameRate_ = framerate::ChoiceIndex(framerate::EffectiveLimit(backend_.Setting(kFrameRateKey)));
     showFrameRate_ = framerate::ParseSwitch(backend_.Setting(kShowFrameRateKey));
     smoothMotion_ = framerate::ParseSwitch(backend_.Setting(kSmoothMotionKey));
+    simTick_ = static_cast<int>(simtick::ParseMode(backend_.Setting(kSimTickKey)));
     pcSoundPicks_ = backend_.Setting(kPcSoundPicksKey) != "0";
     rideBadges_ = backend_.Setting(kRideBadgesKey) != "0";
     hideLightningFlash_ = backend_.Setting(kHideLightningFlashKey) == "1";
@@ -1600,7 +1601,7 @@ void LauncherUi::DrawSettings(const Rect& w) {
                   4 + 2 * text_.LineHeight(style::kSmallBold) + text_.LineHeight(style::kBodyBold) + 4 + (10 + (kRideBadgesRow ? 1 : 0) + (kLightningFlashRow ? 1 : 0)) * rowH +
                   (kFreeCameraRow ? (freeCamera_ ? 8 : 1) : 0) * rowH +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH +
-                  text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 3 + (kDrawDistanceRow ? 1 : 0)) * rowH + kFrameRateListExtra +
+                  text_.LineHeight(style::kBodyBold) + 4 + static_cast<float>(SamOptions().size() + 3 + (kDrawDistanceRow ? 1 : 0)) * rowH + kFrameRateListExtra + (rowH + kFrameRateListExtra) +
                   text_.LineHeight(style::kBodyBold) + 4 + 2 * rowH + (rendererRow_ ? rowH : 0.0f) + (fillNotchRow_ ? rowH : 0.0f) +
                   (gameShown_ ? GameOptionsHeight(rowH) + text_.LineHeight(style::kSmall) + 6 : 0.0f);
 #ifdef TPW_TOUCH_INPUT
@@ -2229,6 +2230,31 @@ void LauncherUi::DrawSettings(const Rect& w) {
             }
             y += rowH;
         }
+    }
+
+    {   // Steady simulation (kSimTickKey): Automatic, On, Off; the title says what Automatic makes of it at the next start
+        Rect row{in.x, y, in.w, rowH - 6 + kFrameRateListExtra};
+        canvas_.FillRound(row, 10, stripe++ % 2 ? colour::kCream : colour::kYellowSoft.WithAlpha(120));
+        float ty = row.y + 8;
+        const std::vector<std::string> labels = {"Automatic", "On", "Off"};
+        simTickRect_ = {row.x + 12, row.Bottom() - 8 - 36, std::min(row.w - 24, 360.0f), 36};
+        if (ui_.Segmented("steady-simulation", simTickRect_, labels, std::vector<bool>(labels.size(), true), simTick_)) {
+            std::string err;
+            if (!backend_.SaveSetting(kSimTickKey, simtick::ModeValue(static_cast<simtick::Mode>(simTick_)), err))
+                settingsMessage_ = "Cannot keep the setting: " + err;
+        }
+        simtick::Inputs shown;   // after the choice above, so the title is the one just chosen
+        shown.setting = static_cast<simtick::Mode>(simTick_);
+        shown.env = simtick::ReadEnv();
+        shown.limit = framerate::EffectiveLimit(backend_.Setting(kFrameRateKey));
+        shown.limitIsScreenDefault = backend_.Setting(kFrameRateKey).empty() && framerate::gDefaultLimit.kind == framerate::LimitKind::Fixed;
+        shown.smoothMotion = smoothMotion_;
+        shown.refreshHz = simtick::gScreenRefreshHz;
+        simTickTitle_ = simtick::ShownTitle(shown);
+        text_.Draw(style::kBodyBold, row.x + 12, ty, simTickTitle_, colour::kInk);
+        text_.Draw(style::kSmall, row.x + 12, ty + text_.LineHeight(style::kBodyBold),
+                   text_.Fit(style::kSmall, simtick::ShownLine(), row.w - 24, false), colour::kInkSoft);
+        y += rowH + kFrameRateListExtra;
     }
 
     text_.Draw(style::kBodyBold, in.x, y, "Launcher", colour::kInk);

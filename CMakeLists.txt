@@ -550,6 +550,10 @@ $<TARGET_FILE:tpw>\n$<TARGET_FILE:tpw_platform>\n$<JOIN:$<TARGET_OBJECTS:${objec
   add_executable(tpw_sim_tick_clock_tests platform/tests/sim_tick_clock_tests.cpp)
   target_include_directories(tpw_sim_tick_clock_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/overrides/include)
   add_test(NAME sim_tick_clock COMMAND tpw_sim_tick_clock_tests)
+  # Steady simulation (platform/sim_tick_resolve.h): what Automatic makes of it, every input combination, the parsers with garbage.
+  add_executable(tpw_sim_tick_resolve_tests platform/tests/sim_tick_resolve_tests.cpp)
+  target_include_directories(tpw_sim_tick_resolve_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform)
+  add_test(NAME sim_tick_resolve COMMAND tpw_sim_tick_resolve_tests)
   # The test runs' fixed clock (TPW_FIXED_CLOCK, platform/sams_core.cpp), which is read once a run: a run of its own.
   add_test(NAME fixed_clock COMMAND tpw_platform_tests --fixed-clock)
   if(TPW_DESKTOP_TOUCH)

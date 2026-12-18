@@ -44,6 +44,7 @@
 #include "port_wasd.h"
 #include "PortLightningFlash.h"
 #include "PortSimTickClock.h"
+#include "sim_tick_resolve.h"
 #include "PortSmoothMotion.h"
 #include "tpw_probe.h"
 #include "ResolutionBalance.h"
@@ -292,6 +293,7 @@ bool ScreenPixels(int32_t& wide, int32_t& high) {
 struct FeelStart {
     tpw::feel::Size size;
     tpw::framerate::Limit limit;
+    float refreshHz = 0.0f;   // the desktop mode's refresh rate at launcher start; 0: not known
 };
 const FeelStart& Feel() {
     static const FeelStart start = [] {
@@ -308,6 +310,7 @@ const FeelStart& Feel() {
             const tpw::feel::Screen screen{wide, high, mode->refresh_rate};
             found.size = tpw::feel::DefaultRenderSize(screen, deck);
             found.limit = tpw::feel::DefaultFrameLimit(screen, deck);
+            found.refreshHz = mode->refresh_rate;
             tpw::Log("screen: %dx%d at %.2f Hz%s; default size %s, default frame rate limit %s", wide, high,
                      static_cast<double>(mode->refresh_rate), deck ? ", a Steam Deck" : "",
                      found.size.wide > 0 ? (std::to_string(found.size.wide) + "x" + std::to_string(found.size.high)).c_str() : "the game's own",
@@ -1263,6 +1266,7 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         // the game would run it below. --resolution and --aspect are one start's and are not shown or saved here.
         placement.gameSettings = true;
         tpw::framerate::gDefaultLimit = Feel().limit;   // before the Settings box reads frame_rate_limit
+        tpw::simtick::gScreenRefreshHz = Feel().refreshHz;   // and the Steady simulation row reads the refresh rate
         placement.gameSource.sizes = PortGameSizeRules(kDefaultResolution, [] {
             static int shape = -1;
             if (shape >= 0) return shape;
@@ -1580,14 +1584,31 @@ int ChooseFromDataFolder(tpw::Config& config, std::filesystem::path& packs,
         } else if (gPortSmoothMotion) {
             tpw::Log("smooth motion: on (the launcher's Settings)");
         }
-        // Tick-time clock for the park simulation (gPortSimTickClock, include/PortSimTickClock.h): hidden and experimental, off
-        // unless launcher.ini says sim_tick_clock=1 (no Settings box row); TPW_SIM_TICK_CLOCK (1 or 0) wins over it.
-        gPortSimTickClock = tpw::framerate::ParseSwitch(backend.Setting(tpw::simclock::kSettingKey));
-        if (const char* env = std::getenv("TPW_SIM_TICK_CLOCK"); env != nullptr && env[0] != '\0') {
-            gPortSimTickClock = std::string(env) == "1";
-            tpw::Log("tick-time sim clock: %s (TPW_SIM_TICK_CLOCK)", gPortSimTickClock ? "on" : "off");
-        } else if (gPortSimTickClock) {
-            tpw::Log("tick-time sim clock: on (launcher.ini sim_tick_clock)");
+        // Steady simulation (gPortSimTickClock, include/PortSimTickClock.h; the rules in platform/sim_tick_resolve.h): launcher.ini's
+        // sim_tick_clock is automatic (the default), on or off, and TPW_SIM_TICK_CLOCK=1 or 0 wins over it. Resolved here once, before
+        // the game starts, from the limit and Smooth motion in force above; nothing sets it again, so it never changes in a park.
+#ifdef TPW_PORT_FIX
+        tpw::simtick::gScreenRefreshHz = Feel().refreshHz;
+#endif
+        {
+            const std::string simSetting = backend.Setting(tpw::simtick::kKey);
+            tpw::simtick::Inputs simInputs;
+            simInputs.setting = tpw::simtick::ParseMode(simSetting);
+            simInputs.env = tpw::simtick::ReadEnv();
+            simInputs.limit = limit;
+            simInputs.limitIsScreenDefault = value.empty() && limit.kind == tpw::framerate::LimitKind::Fixed;
+            simInputs.smoothMotion = gPortSmoothMotion;
+            simInputs.refreshHz = tpw::simtick::gScreenRefreshHz;
+            const tpw::simtick::Result simResult = tpw::simtick::Resolve(simInputs);
+            gPortSimTickClock = simResult.on;
+            tpw::Log("steady simulation: %s", tpw::simtick::WhyText(simResult.why));
+            if (const char* env = std::getenv(tpw::simtick::kEnvName);
+                env != nullptr && env[0] != '\0' && simInputs.env == tpw::simtick::EnvOverride::None)
+                tpw::Log("steady simulation: %s=%s is not 1 or 0 and is ignored", tpw::simtick::kEnvName, env);
+            if (!simSetting.empty() && simSetting != "auto" && simSetting != "on" && simSetting != "off" && simSetting != "0" &&
+                simSetting != "1")
+                tpw::Log("steady simulation: launcher.ini's %s=%s is not auto, on or off; automatic is kept", tpw::simtick::kKey,
+                         simSetting.c_str());
         }
     }
     if (choice.skipIntro) {

@@ -6,6 +6,7 @@
 // window.h's; the screenshot test drives this class on a software renderer with a scripted backend.
 #pragma once
 #include "../../platform/frame_rate.h"
+#include "../../platform/sim_tick_resolve.h"
 #include <SDL3/SDL.h>
 
 #include <cstdlib>
@@ -237,6 +238,10 @@ inline constexpr const char* kSmoothMotionKey = tpw::framerate::kSmoothKey;
 inline constexpr int kFrameRateLowest = tpw::framerate::kLowest;
 // How much taller than the other rows the Frame rate limit row is: its list of seven choices has a line of its own.
 inline constexpr float kFrameRateListExtra = 44.0f;
+// "Steady simulation" (platform/sim_tick_resolve.h): launcher.ini's key, and the row's Automatic, On, Off cells. Like the Frame
+// rate limit row its choices have a line of their own (the same extra height).
+inline constexpr const char* kSimTickKey = tpw::simtick::kKey;
+inline constexpr int kSimTickChoiceCount = 3;
 // launcher.ini's Frame rate limit as a number (the Android settings screen's): 0 for Display rate and Maximum (absent, "0",
 // or not a whole number of at least kFrameRateLowest).
 int FrameRateSetting(const std::string& value);
@@ -492,6 +497,16 @@ public:
     bool ShowFrameRate() const { return showFrameRate_; }
     Rect SmoothMotionRect() const { return settingsOpen_ ? smoothMotionRect_ : Rect{}; }
     bool SmoothMotion() const { return smoothMotion_; }
+    // The "Steady simulation" row in the last frame, in points (empty when the box is closed): its three cells (0 Automatic,
+    // 1 On, 2 Off), the cell shown (simtick::Mode order), and the title as drawn, e.g. "Steady simulation: Automatic (on)".
+    Rect SimTickRect() const { return settingsOpen_ ? simTickRect_ : Rect{}; }
+    Rect SimTickCellRect(int choice) const {
+        const Rect r = SimTickRect();
+        const float cell = r.w / kSimTickChoiceCount;
+        return r.w > 0 ? Rect{r.x + cell * static_cast<float>(choice), r.y, cell, r.h} : Rect{};
+    }
+    int SimTickChoice() const { return simTick_; }
+    const std::string& SimTickTitle() const { return simTickTitle_; }
     // The Settings box's "Check for updates" switch in the last frame, in points (empty when the box is closed).
     Rect CheckUpdatesRect() const { return settingsOpen_ ? checkUpdatesRect_ : Rect{}; }
     // The Settings box's Language field of an edition (0 US, 1 European) in the last frame, in points (empty when the box
@@ -763,6 +778,8 @@ private:
     int frameRate_ = 0;             // the Settings box's "Frame rate limit": the shown choice (framerate::ChoiceIndex)
     bool showFrameRate_ = false;    // "Show frame rate"
     bool smoothMotion_ = false;     // "Smooth motion": experimental, off by default (include/PortSmoothMotion.h)
+    int simTick_ = 0;               // "Steady simulation": 0 Automatic, 1 On, 2 Off (tpw::simtick::Mode)
+    std::string simTickTitle_;      // its title as last drawn
     bool checkUpdates_ = true;      // the Settings box's "Check for updates", as launcher.ini keeps it (on when absent)
     std::vector<assets::LanguageStatus> languages_;   // the data folder's languages (RefreshLanguages)
     int languageOpen_ = -1;         // the edition whose Language list is open (0 US, 1 European), -1 none
@@ -841,6 +858,7 @@ private:
     Rect frameRateRect_;       // last frame's (FrameRateRect)
     Rect showFrameRateRect_;   // last frame's (ShowFrameRateRect)
     Rect smoothMotionRect_;    // last frame's (SmoothMotionRect)
+    Rect simTickRect_;         // last frame's (SimTickRect)
     Rect drawDistanceRect_;    // last frame's (DrawDistanceRect)
     Rect soundPanRect_;        // last frame's (SoundPanRect)
     Rect rideBadgesRect_;      // last frame's (RideBadgesRect)

@@ -1544,6 +1544,26 @@ std::vector<Shot> Shots() {
                          Screen::Home, {}});
     }
 
+    // The Steady simulation row (Automatic, with its title), scrolled into view, at the start size and in the smallest window.
+    for (const auto& [name, w, h] : std::vector<std::tuple<std::string, float, float>>{
+             {"83-settings-steady-simulation", metric::kStartWidth, metric::kStartHeight},
+             {"83-settings-steady-simulation-smallest", metric::kMinWidth, metric::kMinHeight}}) {
+        const float high = h, wide = w;
+        shots.push_back({name, static_cast<int>(wide), static_cast<int>(high), PartialUsEur,
+                         [high, wide](LauncherUi& ui, FakeBackend&, const std::function<void(int)>& frames) {
+                             ui.ShowSettings(true);
+                             frames(1);
+                             ui.HandleEvent(MotionEvent(wide * 0.5f, high * 0.5f));
+                             for (int notch = 0; notch < 160 &&
+                                                 (ui.SimTickRect().w == 0 || ui.SimTickRect().Bottom() > high * 0.85f);
+                                  ++notch) {
+                                 ui.HandleEvent(WheelEvent(-1));
+                                 frames(1);
+                             }
+                         },
+                         Screen::Home, {}});
+    }
+
     for (const bool unofficial : {false, true}) {
         shots.push_back({unofficial ? "81-language-unofficial-unlocked" : "80-language-official-unlocked",
                          metric::kMinWidth, metric::kMinHeight, FillEverything,
@@ -4164,6 +4184,84 @@ void CheckOnlineServerField(SDL_Renderer* renderer) {
     CheckEq(b.Setting(kOnlineServerKey), "my.own.server", "online server: a launcher.ini value is shown, not changed");
 }
 
+// The Settings box's Steady simulation row (platform/sim_tick_resolve.h): Automatic when launcher.ini has no key, the title says
+// what Automatic makes of it (off at the original pace, on with a Deck default limit, a limit below the refresh or Smooth
+// motion), a click on a cell keeps its value, garbage shows as Automatic without writing, and the strings are plain.
+void CheckSimTickSetting(SDL_Renderer* renderer) {
+    FakeBackend b;
+    LauncherUi ui(renderer, b);
+    const float width = 1100, height = 2600;
+    auto frames = [&](int n) {
+        for (int i = 0; i < n; ++i) ui.Frame(kDt, width, height, 1);
+    };
+    auto click = [&](const Rect& r) {
+        ui.HandleEvent(MotionEvent(r.CentreX(), r.CentreY()));
+        frames(1);
+        ui.HandleEvent(ButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, r.CentreX(), r.CentreY()));
+        frames(1);
+        ui.HandleEvent(ButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, r.CentreX(), r.CentreY()));
+        frames(1);
+    };
+    const tpw::framerate::Limit savedDefault = tpw::framerate::gDefaultLimit;
+    const float savedRefresh = tpw::simtick::gScreenRefreshHz;
+    tpw::framerate::gDefaultLimit = {};
+    tpw::simtick::gScreenRefreshHz = 60.0f;
+    ui.ShowSettings(true);
+    frames(2);
+    Check(ui.SimTickRect().w > 0, "steady simulation: the row is in the Settings box");
+    CheckEq(std::to_string(ui.SimTickChoice()), "0", "steady simulation: Automatic when launcher.ini has no key");
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Automatic (off)", "steady simulation: off at the original pace");
+    CheckEq(b.Setting(kSimTickKey), "", "steady simulation: nothing is kept until the player chooses");
+    click(ui.SmoothMotionRect());
+    frames(1);
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Automatic (on)", "steady simulation: Smooth motion makes Automatic on");
+    click(ui.SmoothMotionRect());
+    frames(1);
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Automatic (off)", "steady simulation: and off again without it");
+    click(ui.FrameRateCellRect(4));   // 45 fps at 60 Hz
+    frames(1);
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Automatic (on)", "steady simulation: a 45 fps limit at 60 Hz makes Automatic on");
+    click(ui.FrameRateCellRect(2));   // 90 fps at 60 Hz: not below the refresh
+    frames(1);
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Automatic (off)", "steady simulation: a limit above the refresh is off");
+    click(ui.FrameRateCellRect(0));
+    click(ui.SimTickCellRect(1));
+    CheckEq(b.Setting(kSimTickKey), "on", "steady simulation: On is kept");
+    CheckEq(ui.SimTickTitle(), "Steady simulation: On", "steady simulation: the title says On");
+    click(ui.SimTickCellRect(2));
+    CheckEq(b.Setting(kSimTickKey), "off", "steady simulation: Off is kept");
+    CheckEq(ui.SimTickTitle(), "Steady simulation: Off", "steady simulation: the title says Off");
+    click(ui.SimTickCellRect(0));
+    CheckEq(b.Setting(kSimTickKey), "auto", "steady simulation: Automatic is kept");
+    // the Deck: nothing saved and a default limit of 45
+    tpw::framerate::gDefaultLimit = {tpw::framerate::LimitKind::Fixed, 45};
+    tpw::simtick::gScreenRefreshHz = 90.0f;
+    FakeBackend deckBackend;
+    LauncherUi deck(renderer, deckBackend);
+    deck.ShowSettings(true);
+    deck.Frame(kDt, width, height, 1);
+    deck.Frame(kDt, width, height, 1);
+    CheckEq(deck.SimTickTitle(), "Steady simulation: Automatic (on)", "steady simulation: the Deck's default limit makes Automatic on");
+    // a hand-edited value shows as Automatic and is not written
+    tpw::framerate::gDefaultLimit = {};
+    tpw::simtick::gScreenRefreshHz = 60.0f;
+    b.settings[kSimTickKey] = "banana";
+    LauncherUi again(renderer, b);
+    again.ShowSettings(true);
+    again.Frame(kDt, width, height, 1);
+    again.Frame(kDt, width, height, 1);
+    CheckEq(std::to_string(again.SimTickChoice()), "0", "steady simulation: a value that is not one of the choices shows as Automatic");
+    CheckEq(b.Setting(kSimTickKey), "banana", "steady simulation: showing it writes nothing");
+    b.settings[kSimTickKey] = "1";
+    LauncherUi old(renderer, b);
+    old.ShowSettings(true);
+    old.Frame(kDt, width, height, 1);
+    old.Frame(kDt, width, height, 1);
+    CheckEq(std::to_string(old.SimTickChoice()), "1", "steady simulation: the old hidden key's 1 shows as On");
+    tpw::framerate::gDefaultLimit = savedDefault;
+    tpw::simtick::gScreenRefreshHz = savedRefresh;
+}
+
 // The Settings box's Frame rate limit list (Display rate, Maximum, 90, 60, 45, 40, 30), Show frame rate and Smooth motion:
 // Display rate and both switches off when launcher.ini has no key, nothing kept until the player chooses, a click on a
 // cell keeps that choice's value, a hand-edited limit shows as the nearest listed one without writing, Smooth motion is
@@ -5784,6 +5882,7 @@ int main(int argc, char** argv) {
             CheckFreeCameraSwitch(renderer);
             CheckOnlineServerField(renderer);
             CheckFrameRateSettings(renderer);
+            CheckSimTickSetting(renderer);
             CheckRendererRow(renderer);
 #ifdef TPW_TOUCH_INPUT
             CheckTouchControls(renderer);

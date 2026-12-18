@@ -631,7 +631,7 @@ uint32_t GAMESYSTEM_Tick() {
         if (gTickNow - gTickTime > 2000) gTickTime = gTickNow - 2000;
         while (gTickNow > gTickTime) {
             gTickTime += 31; TPW_TEST_DIGEST_BEFORE_TICK();
-            // TPW_PORT_FIX simclock GAMESYSTEM_Tick | Mac: inside a tick the game clock answers the pass's reading, and RSSE_RenderTick moves the ride effects' walks on once a pass | Port: with gPortSimTickClock (launcher.ini sim_tick_clock=1, hidden, off by default) the clock answers the tick's label, and between two ticks of one pass RSSE_RenderTick runs at the first one's label (tpw::simclock, include/PortSimTickClock.h); off, nothing runs here | Why: the same park played at another frame rate took other turns (spikes W3a, v3-RNG)
+            // TPW_PORT_FIX simclock GAMESYSTEM_Tick | Mac: inside a tick the game clock answers the pass's reading, and RSSE_RenderTick moves the ride effects' walks on once a pass | Port: with gPortSimTickClock (the launcher's Steady simulation, launcher.ini sim_tick_clock, resolved at start) the clock answers the tick's label, and between two ticks of one pass RSSE_RenderTick runs at the first one's label (tpw::simclock, include/PortSimTickClock.h); off, nothing runs here | Why: the same park played at another frame rate took other turns (spikes W3a, v3-RNG)
             if (TPW_SIM_TICK_CLOCK_ON())
                 tpw::simclock::BeforeTick(static_cast<int32_t>(gTickTime), ((gTPWFlags & 8) != 0 || (gGameOptions & kGameOptionFullScreen) == 0)
                                                                               ? RSSE_RenderTick : nullptr);

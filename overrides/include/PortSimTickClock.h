@@ -1,5 +1,5 @@
-// PortSimTickClock.h: "tick-time clock for the park simulation", a hidden, experimental switch, off by default (launcher.ini
-// sim_tick_clock=1, or TPW_SIM_TICK_CLOCK=1/0 over it; not in the Settings box). The park ticks every 31 ms of the game clock
+// PortSimTickClock.h: "tick-time clock for the park simulation", the launcher's "Steady simulation" (automatic, on or off;
+// platform/sim_tick_resolve.h; launcher.ini sim_tick_clock, or TPW_SIM_TICK_CLOCK=1/0 over it). The park ticks every 31 ms of the game clock
 // (gClock), catching up from the clock's reading at the start of each main-loop pass (GAMESYSTEM_Tick, src/game/GameSys.cpp,
 // state 10). Code inside a tick still reads gClock, and it answers the pass's reading, not the tick's: the tick labelled T
 // runs while the clock is anywhere up to about 31 ms short of T, by an amount that depends on how often passes come. Ride
@@ -19,7 +19,7 @@
 
 #include <cstdint>
 
-// TPW_PORT_FIX simclock gPortSimTickClock | Mac: no such switch | Port: true with launcher.ini's sim_tick_clock=1 (or TPW_SIM_TICK_CLOCK=1): the park's clock answers the running tick's time inside a tick, and the ride effects' walk states move on at tick times (GAMESYSTEM_Tick state 10, CSaveableTime::ReadSaveableTime); false, every reading the original's, by default | Why: the same park played at another frame rate took other turns (spikes W3a, v3-RNG); hidden and experimental
+// TPW_PORT_FIX simclock gPortSimTickClock | Mac: no such switch | Port: true when the launcher's Steady simulation resolves on (launcher.ini sim_tick_clock, platform/sim_tick_resolve.h; or TPW_SIM_TICK_CLOCK=1): the park's clock answers the running tick's time inside a tick, and the ride effects' walk states move on at tick times (GAMESYSTEM_Tick state 10, CSaveableTime::ReadSaveableTime); false, every reading the original's, when it resolves off (the original pace) | Why: the same park played at another frame rate took other turns (spikes W3a, v3-RNG); resolved once at start
 inline bool gPortSimTickClock = false;
 
 // The off-proof build (-DTPW_OFFPROOF_SIM_TICK_CLOCK) puts the literal false in place of the switch, so the objects it makes
@@ -32,7 +32,7 @@ inline bool gPortSimTickClock = false;
 
 namespace tpw::simclock {
 
-inline constexpr const char* kSettingKey = "sim_tick_clock";   // launcher.ini, hidden (no Settings box row)
+inline constexpr const char* kSettingKey = "sim_tick_clock";   // launcher.ini (the Steady simulation row)
 inline constexpr int32_t kTickTime = 31;                       // GAMESYSTEM_Tick's tick (ms)
 
 inline bool gPinned = false;   // true while gClock answers gAt (inside the ticks of a pass, or around RSSE_RenderTick)

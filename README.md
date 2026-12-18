@@ -117,6 +117,7 @@ Settings:
 | Frame rate limit | Display | Display (a frame each refresh of your screen), Max (no limit, vsync off, may tear), or 90, 60, 45, 40 or 30 frames a second. A limit above your screen's refresh rate is held to the refresh rate. launcher.ini: `frame_rate_limit` (`display`, `maximum` or a number of 30 or more). |
 | Show frame rate | Off | A small counter of the frames shown a second in the top left corner, also written to the log. launcher.ini: `show_frame_rate=1`. |
 | Smooth motion | Off | Experimental. Guests and staff walk on every frame drawn, without the small stop after each of their steps at 60 frames a second and more. Drawing only: the game's pace and outcomes are the same. launcher.ini: `smooth_motion=1`; the environment's `TPW_SMOOTH_MOTION=1` or `0` overrides it. |
+| Steady simulation | Automatic | Keeps park outcomes the same at any frame rate: the ride effects and scripts read the time of the game's own step, not of the frame. Automatic turns it on only when this port sets another pace than your screen's refresh (a frame rate limit below the refresh rate, the small-screen default limit, or Smooth motion), and leaves plain play as it was. On and Off force it. A change applies at the next start. launcher.ini: `sim_tick_clock` (`auto`, `on` or `off`); the environment's `TPW_SIM_TICK_CLOCK=1` or `0` overrides it. |
 | Check for updates | On | See Updates. |
 | Online server | Empty | Automatic, or type an address. |
 
