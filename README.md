@@ -41,6 +41,16 @@ Launcher locations:
 - **macOS:** `~/Applications/STP-TPW-Launcher/build/tpw_launcher`, also in Applications as **STP/TPW Launcher**
 - **Linux:** `~/.local/share/STP-TPW-Launcher/build/tpw_launcher`, also in the applications menu
 
+## The launcher
+
+Drop your own game files on the launcher, check them, then press Play. Settings and Mods sit next to About.
+
+![The launcher's home screen, with Play for each edition](docs/launcher/launcher-home.png)
+
+![The Settings box](docs/launcher/launcher-settings.png)
+
+![The Mods box](docs/launcher/launcher-mods.png)
+
 ## Mods
 
 Optional extras that add bonus content. Click Mods in the Launcher, next to Settings. All are off by default, and all
