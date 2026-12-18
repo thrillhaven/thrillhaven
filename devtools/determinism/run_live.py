@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 DATA_ROOT = Path("/Users/jason/dev/tpw-gamedata")
-RUNS = DATA_ROOT / "_private-runs/W3a/runs"
+RUNS = Path(os.environ.get("TPW_DETERMINISM_RUNS", str(DATA_ROOT / "_private-runs/W3a/runs")))   # a private folder per session
 BASE_STEP = 33000
 LOBBY_CLICKS = [(1326, 121, 200), (1418, 566, 300), (143, 1177, 800)]   # x, y, pass at the base step (devtools/playtest.sh recipe)
 TYPE_NAME = ("Tess", 230)
