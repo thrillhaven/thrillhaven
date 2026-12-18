@@ -110,6 +110,7 @@ Settings:
 | Show Ride Badges | On | GOLD and PS1 badges on build-menu icons. |
 | Hide lightning flash | Off | Lightning bolts no longer flash the whole screen (Halloween World on the world selection screen). The bolt and its thunder stay. |
 | Interface size | 100% | 85% or 70% shows more park. |
+| Message text size | Normal (Large on the Steam Deck and other small screens) | Large draws the text of messages and tooltips 1.4 times bigger; it changes nothing else. launcher.ini: `notification_text_scale=normal` or `large`. |
 | Language | The edition's own | Text and advisor voice, from your discs' languages and any translation you drop on the launcher (see [Your own translation](#your-own-translation)). |
 | Game options | The game's own | The game's Options panel (Config.tcf, gms.dat). Greyed while playing. |
 | Graphics | Default | Eight low/med/high.sam settings. Default follows Graphics quality. |
