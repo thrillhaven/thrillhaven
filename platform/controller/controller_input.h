@@ -39,11 +39,25 @@ extern bool gGuideAlreadySeen;                                         // launch
 // What the game says about its screen this pass, for the snapping pointer: the controls the pointer can settle on (window points,
 // each with its centre known to be on it) and whether the game wants the pointer left alone (a tool armed, a drag in progress,
 // a text box with the keys). Asked only while a controller is in use and the snap needs it; false: no game screen to read.
+//  - uiOpen: a panel or a dialog is open in a park and nothing is being placed. Then the D-pad steps between `targets` (a modal
+//    dialog's own controls when one is up), B closes it, and the shoulders flip the tabs of `panel`.
+//  - panel: the controls inside the open panel (not a dialog), for its tabs and lists.
+//  - lobby: the lobby's island screen is up: the D-pad and the shoulders go to the previous and next island, A enters one.
 struct SnapWorld {
     std::vector<SnapTarget> targets;
     SnapBlock block = SnapBlock::None;
+    bool needTargets = true;   // the caller's: false skips reading the controls (only the flags below are wanted)
+    bool uiOpen = false;
+    bool lobby = false;
+    std::vector<SnapTarget> panel;
 };
 extern std::function<bool(SnapWorld&)> gSnapWorld;
+// A key into the game's own interface (not its key tables): what the keyboard's key does for a panel, a dialog or the lobby.
+enum class UiKey { Escape, Left, Right, Return };
+extern std::function<void(UiKey)> gUiKey;
+// The clock the run loop's view of the window reads (SDL_GetTicksNS when empty). A test sets its own, so timing rules run on a
+// scripted clock, not the machine's.
+extern std::function<std::uint64_t()> gClockNs;
 // Replaces tpw::Log (tests). TPW_CONTROLLER_LOG=1 (environment) adds a line per input and per injection; connects and
 // disconnects are always logged, once each.
 extern std::function<void(const std::string&)> gLogSink;
@@ -101,6 +115,13 @@ private:
     void Deliver(const SDL_Event& event, const Dispatch& dispatch);
     void DeliverQueued(const Dispatch& dispatch);
     void NoteActive(std::uint32_t nowMs);
+    // The pad's way round a panel, a dialog and the lobby (only with a controller in use; false: not this press's business, the
+    // button does what it always did).
+    bool Navigate(const ButtonEntry& entry, Action action, std::uint32_t nowMs);
+    bool AskGame(SnapWorld& world, bool withTargets);
+    bool StepFocusTo(const SnapWorld& world, Direction direction);
+    bool FlipTab(const SnapWorld& world, int step, std::uint32_t nowMs);
+    void PointAt(const SnapTarget& target);
     void NoteKeyboardMouse(std::uint32_t nowMs, const char* what, bool isMove, float movePoints, const Dispatch& dispatch);
     bool SnapInUse() const;
     void UpdateSnap(Vec2 push, std::uint32_t nowMs);
@@ -137,6 +158,10 @@ private:
     bool guideAutoShown_ = false;
     std::set<SDL_JoystickID> identityPending_;   // pads whose identity line is logged on the next pass, once SDL has them open
     SnapState snap_;
+    int stepHeld_ = -1;                          // the D-pad button stepping between controls while held (repeats), or -1
+    Direction stepDirection_ = Direction::Right;
+    std::uint32_t nextStepMs_ = 0;
+    int tabId_ = -1;                             // the tab the last shoulder flip chose
     bool glideActive_ = false;
     Vec2 glideFrom_, glideTo_;
     std::uint32_t glideStartMs_ = 0;

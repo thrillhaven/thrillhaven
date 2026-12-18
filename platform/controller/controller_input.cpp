@@ -36,6 +36,8 @@ std::function<void()> gGuideSeen;
 bool gGuideAlreadySeen = false;
 std::function<void(const std::string&)> gLogSink;
 std::function<bool(SnapWorld&)> gSnapWorld;
+std::function<void(UiKey)> gUiKey;
+std::function<std::uint64_t()> gClockNs;
 
 namespace {
 bool LogRequested() {
@@ -55,6 +57,8 @@ void Say(const char* format, ...) {
 }
 
 constexpr std::uint32_t kZoomFirstRepeatMs = 350, kZoomRepeatMs = 130;
+constexpr std::uint32_t kStepFirstRepeatMs = 350, kStepRepeatMs = 150;   // the D-pad held on a panel
+constexpr int kPageWheelSteps = 3;                                    // a shoulder on a list: this many wheel steps
 // On Windows and the Mac a player on the keyboard and mouse has a keyboard: the on-screen one stays out of their way. A Linux
 // handheld's trackpad is a mouse too, and a text box there still needs the Steam keyboard.
 #if defined(__linux__)
@@ -77,7 +81,7 @@ bool gLogOn = LogRequested();
 
 Frame CurrentFrame() {
     Frame frame;
-    frame.nowNs = SDL_GetTicksNS();
+    frame.nowNs = gClockNs ? gClockNs() : SDL_GetTicksNS();
     SDL_Window* window = SDL_GetKeyboardFocus();
     if (window == nullptr) {
         int count = 0;
@@ -276,12 +280,18 @@ void ControllerInput::OnButton(int button, bool down, std::uint32_t nowMs) {
             return;
         }
         if (entry->hold == Action::None) {
-            held.started = ButtonAction(gSettings, *entry, false);
+            const Action action = ButtonAction(gSettings, *entry, false);
+            if (ControllerInUse() && Navigate(*entry, action, nowMs)) {   // a panel, a dialog or the lobby: the pad's way round it
+                held.swallowed = true;
+                return;
+            }
+            held.started = action;
             Start(held.started, nowMs);
         }
         return;
     }
     if (!held.down) return;
+    if (stepHeld_ == button) stepHeld_ = -1;
     held.down = false;
     if (held.swallowed) return;
     if (entry->hold != Action::None) {
@@ -468,6 +478,16 @@ void ControllerInput::Poll(const Dispatch& dispatch) {
         nextZoomMs_[side] = nowMs + kZoomRepeatMs;
         QueueWheel(side == 0 ? 1 : -1);
     }
+    // The D-pad held on a panel steps on, until the panel goes or there is nothing that way.
+    if (stepHeld_ >= 0 && static_cast<std::int32_t>(nowMs - nextStepMs_) >= 0) {
+        nextStepMs_ = nowMs + kStepRepeatMs;
+        SnapWorld world;
+        if (!buttons_[stepHeld_].down || !SnapInUse() || !AskGame(world, true) || !world.uiOpen || world.targets.empty() ||
+            world.block == SnapBlock::ToolArmed || world.block == SnapBlock::Captured || holders_[0] != 0 || holders_[1] != 0)
+            stepHeld_ = -1;
+        else if (!StepFocusTo(world, stepDirection_))
+            stepHeld_ = -1;
+    }
     // The left stick moves the pointer; with the snap on, slowly while it rides a button, and a settle glides it onto one.
     if (frame_.width > 1.0f && frame_.height > 1.0f) {
         const bool snapping = SnapInUse();
@@ -544,7 +564,8 @@ void ControllerInput::UpdateSnap(Vec2 push, std::uint32_t nowMs) {
         SnapWorld world;
         if (gSnapWorld && gSnapWorld(world)) {
             targets = OnScreen(world.targets, frame_.width, frame_.height);
-            if (block == SnapBlock::None) block = world.block;
+            // A control the D-pad stepped to keeps its ring while a text box has the keys; the stick still settles on nothing there.
+            if (block == SnapBlock::None && !(world.block == SnapBlock::Typing && snap_.snapped)) block = world.block;
         }
     }
     EnsurePointer();
@@ -573,6 +594,137 @@ void ControllerInput::UpdateSnap(Vec2 push, std::uint32_t nowMs) {
     const bool ring = snap_.snapped;
     if (overlay.focusVisible != ring) overlay.focusVisible = ring;
     if (ring) overlay.focusBox = snap_.target.box;
+}
+
+// ---- round a panel, a dialog and the lobby ----
+
+bool ControllerInput::AskGame(SnapWorld& world, bool withTargets) {
+    world = SnapWorld{};
+    world.needTargets = withTargets;
+    if (!gSnapWorld || !gSnapWorld(world)) return false;
+    if (withTargets) world.targets = OnScreen(world.targets, frame_.width, frame_.height);
+    return true;
+}
+
+// One press of a button that does something else when a panel, a dialog or the lobby is up. Only with a controller in use (the
+// caller checks). In the bare park, while placing, dragging or with the keyboard and mouse in use, this is false and the button does
+// what it always did.
+//  - D-pad: steps the pointer between the controls (a panel or a dialog), or goes to the previous or next island (the lobby).
+//  - B (Cancel): closes the dialog, then the panel, as Escape does for the keyboard.
+//  - LB / RB (rotate): the previous or next tab of the open panel, or a page of a list under the pointer; in the lobby the previous
+//    or next island. While placing they stay the rotate keys.
+//  - A (click) in the lobby, with the pointer on no control: enters the island.
+bool ControllerInput::Navigate(const ButtonEntry& entry, Action action, std::uint32_t nowMs) {
+    if (pads_.empty() || !gSnapWorld || holders_[0] != 0 || holders_[1] != 0) return false;
+    SnapWorld world;
+    switch (action) {
+    case Action::ZoomIn: case Action::ZoomOut: case Action::TurnLeft: case Action::TurnRight: {
+        if (!AskGame(world, false)) return false;
+        const bool sideways = action == Action::TurnLeft || action == Action::TurnRight;
+        if (world.lobby && sideways && gUiKey) {
+            CONTROLLER_LOG("lobby: %s", action == Action::TurnLeft ? "previous island" : "next island");
+            gUiKey(action == Action::TurnLeft ? UiKey::Left : UiKey::Right);
+            return true;
+        }
+        if (!world.uiOpen || !SnapInUse()) return false;
+        const Direction direction = action == Action::ZoomIn ? Direction::Up : action == Action::ZoomOut ? Direction::Down
+                                    : action == Action::TurnLeft ? Direction::Left : Direction::Right;
+        if (!AskGame(world, true) || !world.uiOpen || world.targets.empty()) return false;
+        if (world.block == SnapBlock::ToolArmed || world.block == SnapBlock::Captured) return false;
+        StepFocusTo(world, direction);
+        stepHeld_ = entry.button;
+        stepDirection_ = direction;
+        nextStepMs_ = nowMs + kStepFirstRepeatMs;
+        return true;
+    }
+    case Action::Cancel:
+        if (!AskGame(world, false) || !world.uiOpen || !gUiKey) return false;
+        if (world.block == SnapBlock::ToolArmed || world.block == SnapBlock::Captured) return false;
+        CONTROLLER_LOG("close: escape to the open panel or dialog");
+        gUiKey(UiKey::Escape);
+        return true;
+    case Action::RotateLeft: case Action::RotateRight: {
+        if (!AskGame(world, false)) return false;
+        const int step = action == Action::RotateLeft ? -1 : 1;
+        if (world.lobby && gUiKey) {
+            CONTROLLER_LOG("lobby: %s", step < 0 ? "previous island" : "next island");
+            gUiKey(step < 0 ? UiKey::Left : UiKey::Right);
+            return true;
+        }
+        if (!world.uiOpen || world.block == SnapBlock::ToolArmed || world.block == SnapBlock::Captured || world.block == SnapBlock::Typing)
+            return false;
+        return AskGame(world, true) && FlipTab(world, step, nowMs);
+    }
+    case Action::LeftClick: {
+        if (entry.button != kSouth || !AskGame(world, false) || !world.lobby || !gUiKey) return false;
+        if (!AskGame(world, true)) return false;
+        EnsurePointer();
+        for (const SnapTarget& target : world.targets)
+            if (touch::DistanceToBox(target.box, pointer_.x, pointer_.y) == 0.0f) return false;   // on a control: a plain click
+        CONTROLLER_LOG("lobby: enter the island");
+        gUiKey(UiKey::Return);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+// The pointer to a control's centre at once (a step is a jump, not a glide), with its ring.
+void ControllerInput::PointAt(const SnapTarget& target) {
+    EnsurePointer();
+    glideActive_ = false;
+    pointer_ = {target.box.CentreX(), target.box.CentreY()};
+    QueueMotion();
+    snap_.snapped = true;
+    snap_.target = target;
+    snap_.pushing = false;
+}
+
+// True when it moved the pointer. Nothing that way: it stays, and the log says so.
+bool ControllerInput::StepFocusTo(const SnapWorld& world, Direction direction) {
+    EnsurePointer();
+    const SnapTarget* current = nullptr;
+    if (snap_.snapped)
+        for (const SnapTarget& target : world.targets)
+            if (target.owner == snap_.target.owner && target.id == snap_.target.id) current = &target;
+    const int index = StepFocus(world.targets, pointer_, current, direction);
+    if (index < 0) {
+        CONTROLLER_LOG("dpad: nothing %s", DirectionWords(direction));
+        return false;
+    }
+    const SnapTarget& next = world.targets[static_cast<std::size_t>(index)];
+    CONTROLLER_LOG("dpad: %s to id=%d kind=%d", DirectionWords(direction), next.id, next.kind);
+    PointAt(next);
+    return true;
+}
+
+// A shoulder in an open panel: the next or previous tab (a click on its centre, as the mouse would), else a page of the list the
+// pointer is over. False when the panel has neither: the shoulder stays the rotate key.
+bool ControllerInput::FlipTab(const SnapWorld& world, int step, std::uint32_t nowMs) {
+    EnsurePointer();
+    const std::vector<SnapTarget> row = FindTabRow(world.panel);
+    if (!row.empty()) {
+        const int next = StepTab(static_cast<int>(row.size()), CurrentTab(row, tabId_, pointer_), step);
+        if (next < 0) {
+            CONTROLLER_LOG("tabs: no %s tab", step < 0 ? "previous" : "next");
+            return true;   // the end of the row: nothing to rotate either
+        }
+        const SnapTarget& tab = row[static_cast<std::size_t>(next)];
+        CONTROLLER_LOG("tabs: %s to id=%d", step < 0 ? "previous" : "next", tab.id);
+        tabId_ = tab.id;
+        PointAt(tab);
+        MouseHolder(SDL_BUTTON_LEFT, true, nowMs);
+        MouseHolder(SDL_BUTTON_LEFT, false, nowMs);
+        return true;
+    }
+    for (const SnapTarget& target : world.panel) {
+        if ((target.kind != 3 && target.kind != 4 && target.kind != 7) || touch::DistanceToBox(target.box, pointer_.x, pointer_.y) != 0.0f) continue;
+        CONTROLLER_LOG("page: %s", step < 0 ? "up" : "down");
+        for (int i = 0; i < kPageWheelSteps; ++i) QueueWheel(step < 0 ? 1 : -1);
+        return true;
+    }
+    return false;
 }
 
 // ---- the pad's identity ----
@@ -655,6 +807,7 @@ void ControllerInput::Release(const Dispatch& dispatch) {
     triggerAction_[0] = triggerAction_[1] = Action::None;
     queuedKnown_ = false;
     previousPollNs_ = 0;
+    stepHeld_ = -1;
     touch::Overlay().guideVisible = false;
     ClearSnap("everything let go");
 }
